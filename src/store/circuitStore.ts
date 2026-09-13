@@ -8,6 +8,7 @@ import type {
   ComponentInstance, ComponentKind, ComponentParams, Netlist, Wire,
   NetNode, SimulationState, HilConnectionState, SimulationMode,
   OscilloscopeSettings, LogicAnalyzerSettings, DerivedVariable,
+  CustomComponentDefinition,
 } from '@/types/circuit';
 import { COMPONENT_REGISTRY } from '@/components/canvas/componentDefs';
 import {
@@ -67,7 +68,6 @@ export interface CircuitState {
   selectComponent: (id: string | null) => void;
   selectEdge: (id: string | null) => void;
   removeEdge: (id: string) => void;
-  splitEdgeWithJunction: (edgeId: string, position?: { x: number; y: number }) => void;
 
   onNodesChange: (changes: any) => void;
   onEdgesChange: (changes: any) => void;
@@ -122,12 +122,85 @@ export interface CircuitState {
   saveSessionCache: () => void;
   clearSessionCache: () => void;
   restoreSessionFromCache: () => boolean;
+
+  // Custom User-Defined Components
+  showCustomComponentModal: boolean;
+  setShowCustomComponentModal: (show: boolean) => void;
+  customComponents: CustomComponentDefinition[];
+  saveCustomComponent: (def: CustomComponentDefinition) => void;
+  updateCustomComponent: (id: string, updates: Partial<CustomComponentDefinition>) => void;
+  deleteCustomComponent: (id: string) => void;
+  importCustomComponent: (json: string) => void;
+  exportCustomComponent: (id: string) => string;
 }
 
 export function computeNetlist(
   components: Record<string, ComponentInstance>,
   edges: Edge[],
 ): Netlist {
+  // Expand custom sub-circuits into solver netlist
+  let flatComponents = { ...components };
+  let flatEdges = [...edges];
+
+  try {
+    const raw = localStorage.getItem('virtuallab_custom_components');
+    const customList: CustomComponentDefinition[] = raw ? JSON.parse(raw) : [];
+
+    if (customList.length > 0) {
+      for (const [compId, comp] of Object.entries(components)) {
+        if (comp.kind.startsWith('custom_') || comp.params?.customComponentId) {
+          const customId = comp.params?.customComponentId || comp.kind;
+          const def = customList.find((c) => c.id === customId);
+          if (def && def.internalComponents) {
+            delete flatComponents[compId];
+
+            for (const [intId, intComp] of Object.entries(def.internalComponents)) {
+              const flatId = `${compId}__${intId}`;
+              flatComponents[flatId] = {
+                ...(intComp as any),
+                id: flatId,
+              };
+            }
+
+            for (const intEdge of def.internalEdges || []) {
+              flatEdges.push({
+                ...intEdge,
+                id: `${compId}__${intEdge.id}`,
+                source: `${compId}__${intEdge.source}`,
+                target: `${compId}__${intEdge.target}`,
+              });
+            }
+
+            flatEdges = flatEdges.map((e) => {
+              let next = { ...e };
+              if (e.source === compId) {
+                const pinId = e.sourceHandle || 'in';
+                const mapping = def.exposedPinMap?.[pinId];
+                if (mapping) {
+                  const [targetComp, targetPin] = mapping.split(':');
+                  next.source = `${compId}__${targetComp}`;
+                  next.sourceHandle = targetPin;
+                }
+              }
+              if (e.target === compId) {
+                const pinId = e.targetHandle || 'out';
+                const mapping = def.exposedPinMap?.[pinId];
+                if (mapping) {
+                  const [targetComp, targetPin] = mapping.split(':');
+                  next.target = `${compId}__${targetComp}`;
+                  next.targetHandle = targetPin;
+                }
+              }
+              return next;
+            });
+          }
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('Custom component expansion warning', err);
+  }
+
   const wires: Wire[] = [];
   const netNodes: Record<string, NetNode> = {};
 
@@ -144,14 +217,14 @@ export function computeNetlist(
     if (rootI !== rootJ) parent[rootI] = rootJ;
   };
 
-  edges.forEach((edge) => {
+  flatEdges.forEach((edge) => {
     const srcPin = `${edge.source}:${edge.sourceHandle || 'p'}`;
     const tgtPin = `${edge.target}:${edge.targetHandle || 'n'}`;
     union(srcPin, tgtPin);
   });
 
   const pinToNet: Record<string, string> = {};
-  edges.forEach((edge) => {
+  flatEdges.forEach((edge) => {
     const srcPin = `${edge.source}:${edge.sourceHandle || 'p'}`;
     const tgtPin = `${edge.target}:${edge.targetHandle || 'n'}`;
     const netId = `net_${find(srcPin)}`;
@@ -183,7 +256,7 @@ export function computeNetlist(
     );
   });
 
-  const compList: ComponentInstance[] = Object.values(components);
+  const compList: ComponentInstance[] = Object.values(flatComponents);
   compList.forEach((comp) => {
     if (comp.kind === 'ground') {
       const gndPin = `${comp.id}:p`;
@@ -194,7 +267,7 @@ export function computeNetlist(
     }
   });
 
-  return { components, wires, netNodes };
+  return { components: flatComponents, wires, netNodes };
 }
 
 const getInitialTheme = (): 'dark' | 'light' => {
@@ -479,9 +552,15 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
 
     addComponent: (kind: ComponentKind, position: { x: number; y: number }) => {
       pushSnapshot();
+      const isCustom = kind.startsWith('custom_');
+      const customDef = isCustom ? get().customComponents.find((c) => c.id === kind) : null;
+
       const id = `${kind}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
       const meta = COMPONENT_REGISTRY[kind];
-      const initialParams: ComponentParams = { ...(meta?.defaultParams || {}) };
+      const initialParams: ComponentParams = {
+        ...(meta?.defaultParams || {}),
+        ...(isCustom ? { customComponentId: kind } : {}),
+      };
 
       if (kind === 'oscilloscope') {
         const existingScopes = Object.values(get().components).filter((c) => c.kind === 'oscilloscope');
@@ -496,10 +575,14 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
         initialParams.scopeChannel = nextChannel;
       }
 
+      const compLabel = customDef ? customDef.name : (meta?.name || 'Component');
+      const compWidth = customDef ? Math.max(160, Math.max(customDef.pins.filter(p=>p.side==='top').length, customDef.pins.filter(p=>p.side==='bottom').length) * 32 + 50) : (meta?.width || 140);
+      const compHeight = customDef ? Math.max(110, Math.max(customDef.pins.filter(p=>p.side==='left').length, customDef.pins.filter(p=>p.side==='right').length) * 30 + 50) : (meta?.height || 90);
+
       const newComp: ComponentInstance = {
         id,
         kind,
-        label: meta.name,
+        label: compLabel,
         params: initialParams,
       };
 
@@ -507,12 +590,12 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
         id,
         type: 'customComponent',
         position,
-        width: meta.width || 140,
-        height: meta.height || 90,
+        width: compWidth,
+        height: compHeight,
         data: {
           componentId: id,
           kind,
-          label: meta.name,
+          label: compLabel,
           params: newComp.params,
         },
       };
@@ -625,55 +708,6 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
       logger.info('canvas', `Deleted wire connection (${id})`);
     },
 
-    splitEdgeWithJunction: (edgeId: string, position?: { x: number; y: number }) => {
-      const edge = get().edges.find((e) => e.id === edgeId);
-      if (!edge) return;
-      pushSnapshot();
-
-      let jPos = position;
-      if (!jPos) {
-        const srcNode = get().nodes.find((n) => n.id === edge.source);
-        const tgtNode = get().nodes.find((n) => n.id === edge.target);
-        if (srcNode && tgtNode) {
-          jPos = {
-            x: (srcNode.position.x + tgtNode.position.x) / 2,
-            y: (srcNode.position.y + tgtNode.position.y) / 2,
-          };
-        } else {
-          jPos = { x: 300, y: 300 };
-        }
-      }
-
-      const junctionId = get().addComponent('junction', jPos);
-
-      set((state) => {
-        const remainingEdges = state.edges.filter((e) => e.id !== edgeId);
-        const edge1: Edge = {
-          id: `wire_${edge.source}_${junctionId}_${Date.now()}`,
-          source: edge.source,
-          sourceHandle: edge.sourceHandle || 'p',
-          target: junctionId,
-          targetHandle: 'p',
-          type: 'circuitEdge',
-        };
-        const edge2: Edge = {
-          id: `wire_${junctionId}_${edge.target}_${Date.now() + 1}`,
-          source: junctionId,
-          sourceHandle: 'p',
-          target: edge.target,
-          targetHandle: edge.targetHandle || 'n',
-          type: 'circuitEdge',
-        };
-        return {
-          edges: [...remainingEdges, edge1, edge2],
-          selectedEdgeId: null,
-          selectedComponentId: junctionId,
-        };
-      });
-
-      syncNetlistWithDispatcher();
-      logger.success('canvas', `Spliced wire with Wire Junction Dot at (${Math.round(jPos.x)}, ${Math.round(jPos.y)})`);
-    },
 
     onNodesChange: (changes: any) => {
       set((state) => {
@@ -1137,6 +1171,78 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
       }
 
       logger.warn('netlist', `Unknown preset requested: ${presetName}`);
+    },
+
+    // ── Custom Component Feature ───────────────────────────────────────────
+    showCustomComponentModal: false,
+    setShowCustomComponentModal: (show) => set({ showCustomComponentModal: show }),
+
+    customComponents: (() => {
+      try {
+        const saved = localStorage.getItem('virtuallab_custom_components');
+        if (saved) return JSON.parse(saved) as CustomComponentDefinition[];
+      } catch {}
+      return [];
+    })(),
+
+    saveCustomComponent: (def) => {
+      set((state) => {
+        // Replace if same id, otherwise append
+        const existing = state.customComponents.findIndex((c) => c.id === def.id);
+        const updated = existing >= 0
+          ? state.customComponents.map((c) => c.id === def.id ? def : c)
+          : [...state.customComponents, def];
+        try {
+          localStorage.setItem('virtuallab_custom_components', JSON.stringify(updated));
+        } catch {}
+        logger.success('canvas', `Saved custom component "${def.name}" (${def.id})`);
+        return { customComponents: updated };
+      });
+    },
+
+    updateCustomComponent: (id, updates) => {
+      set((state) => {
+        const updated = state.customComponents.map((c) =>
+          c.id === id ? { ...c, ...updates, updatedAt: Date.now() } : c
+        );
+        try {
+          localStorage.setItem('virtuallab_custom_components', JSON.stringify(updated));
+        } catch {}
+        return { customComponents: updated };
+      });
+    },
+
+    deleteCustomComponent: (id) => {
+      set((state) => {
+        const updated = state.customComponents.filter((c) => c.id !== id);
+        try {
+          localStorage.setItem('virtuallab_custom_components', JSON.stringify(updated));
+        } catch {}
+        logger.info('canvas', `Deleted custom component (${id})`);
+        return { customComponents: updated };
+      });
+    },
+
+    importCustomComponent: (json) => {
+      try {
+        const def = JSON.parse(json) as CustomComponentDefinition;
+        if (!def.id || !def.name || !Array.isArray(def.pins)) {
+          logger.warn('canvas', 'Invalid custom component JSON — missing required fields');
+          return;
+        }
+        // Give it a new id to avoid conflicts
+        const importedDef = { ...def, id: `custom_${Date.now()}`, updatedAt: Date.now() };
+        get().saveCustomComponent(importedDef);
+        logger.success('canvas', `Imported custom component "${def.name}"`);
+      } catch (e) {
+        logger.warn('canvas', `Failed to import custom component: ${e}`);
+      }
+    },
+
+    exportCustomComponent: (id) => {
+      const def = get().customComponents.find((c) => c.id === id);
+      if (!def) return '';
+      return JSON.stringify(def, null, 2);
     },
   };
 });

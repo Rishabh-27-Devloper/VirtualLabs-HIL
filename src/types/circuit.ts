@@ -4,7 +4,7 @@
 
 export type ComponentKind =
   // Passives & Wiring
-  | 'resistor' | 'capacitor' | 'inductor' | 'ground' | 'junction'
+  | 'resistor' | 'capacitor' | 'inductor' | 'ground'
   // Sources
   | 'dc_voltage' | 'ac_voltage' | 'current_source'
   // Semiconductors & ICs
@@ -28,7 +28,9 @@ export type ComponentKind =
   // Data Converters
   | 'adc' | 'dac'
   // HIL I/O
-  | 'hil_ingress' | 'hil_egress';
+  | 'hil_ingress' | 'hil_egress'
+  // Custom User-Defined Components
+  | string; // custom_<uuid> format for Custom Components
 
 export type PinKind =
   | 'analog'
@@ -115,6 +117,8 @@ export interface ComponentParams {
     label: string;      // e.g., 'Vi', 'Vo', 'Vcc', 'Vce', 'Ic', 'f'
     variableKey: string;// e.g., 'voltage', 'v_drop', 'vce', 'ic', 'amplitude', 'frequency'
   };
+  // Custom Component ID reference
+  customComponentId?: string;
 }
 
 export interface CurvePoint {
@@ -152,6 +156,42 @@ export interface DerivedVariable {
 
 export type WaveformType = 'sine' | 'cosine' | 'square' | 'triangle' | 'sawtooth' | 'pulse' | 'dc';
 export type HilPinType = 'adc' | 'gpio_in' | 'dac' | 'pwm' | 'gpio_out';
+
+// ── Custom User-Defined Components ──────────────────────────────────────────
+export type CustomComponentIconId =
+  | 'ic_chip'       // Black IC rectangle (default)
+  | 'black_box'     // Black box with ? mark
+  | 'opamp_sym'     // Op-amp triangle
+  | 'filter'        // Filter block (f symbol)
+  | 'amplifier'     // Amplifier triangle (A)
+  | 'logic_block'   // Digital logic block
+  | 'mcu'           // Microcontroller
+  | 'power_module'; // Power module
+
+export interface CustomComponentPin {
+  id: string;       // e.g., 'in1', 'out', 'gnd', 'vcc'
+  label: string;    // Display label, e.g., 'IN+', 'OUT', 'GND'
+  side: 'left' | 'right' | 'top' | 'bottom';
+  index: number;    // Position index on that side (0-based)
+  kind: PinKind;
+}
+
+export interface CustomComponentDefinition {
+  id: string;               // 'custom_<uuid>'
+  name: string;             // User-given name, e.g., 'Voltage Divider'
+  description: string;
+  iconId: CustomComponentIconId;
+  iconColor: string;        // Tailwind color name, e.g., 'cyan', 'purple', 'amber'
+  pins: CustomComponentPin[];
+  // Internal sub-circuit snapshot
+  internalNodes: any[];     // React Flow nodes
+  internalEdges: any[];     // React Flow edges
+  internalComponents: Record<string, any>; // ComponentInstance map
+  exposedPinMap: Record<string, string>;   // pinId → 'componentId:pinId'
+  createdAt: number;        // Date.now()
+  updatedAt: number;
+  version: number;
+}
 
 export interface ComponentInstance {
   id: string;

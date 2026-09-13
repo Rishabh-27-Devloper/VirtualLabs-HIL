@@ -3,6 +3,46 @@
 All notable changes to **VirtualLab-HIL** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-09-13
+
+### Added
+- **Custom Component (Black Box IC) Sub-Circuit Builder**:
+  - Full support for packaging any arbitrary circuit or sub-system into reusable multi-pin IC packages.
+  - Exposed pins configuration with custom terminal labels, package sides (Left, Right, Top, Bottom), pin kinds, and terminal mapping.
+  - Predefined IC icon presets: Dual-in-line IC Chip, Black Box (`[?]`), Op-Amp, Gain Amplifier, Frequency Filter, Digital Logic Block, MCU Core, and Power Module.
+  - Color themes: Cyan, Emerald, Amber, Purple, Blue, and Rose.
+  - Live interactive visual IC preview with top notch, color accents, and pins.
+  - Browser local storage persistence (`virtuallab_custom_components`).
+  - Single-click JSON export and import for sharing custom modules with other users.
+  - Edit mode allowing users to reconfigure and update custom components after creation.
+  - Component Palette integration: "Custom Components (IC)" section with drag-and-drop and canvas placement.
+  - Mathematical sub-circuit flattening in `computeNetlist` so the MNA solver executes internal analog and digital components natively without approximation.
+
+### Changed & Redesigned
+- **Characteristic Curve Plotter (Complete Architectural Overhaul)**:
+  - Redesigned into a professional Two-Panel Layout with a 288px fixed sidebar for sweep controls and an expansive right canvas for plots.
+  - Interactive Legend Panel below the chart with color swatches and per-series Show/Hide eye toggles.
+  - Statistical summary bar displaying X-range, Y-range, and sampled point count.
+  - High-contrast empty state with clean call-to-action when no sweep has been run.
+  - Smart circuit preset detection (BJT Output/Transfer, Diode I-V, MOSFET Curves) tailored to active canvas components.
+  - Synchronized X-axis parameter sweeper with `__swept__` variable tracking.
+- **Current Flow Animation Direction**:
+  - Replaced artificial heuristic terminal potential scoring with actual signed branch currents from the MNA matrix solution (`srcBranchCurrent >= 0`), guaranteeing accurate current flow direction in AC and non-trivial transistor circuits.
+
+### Fixed
+- **Speaker Sound Output**:
+  - Rewrote Web Audio API audio synthesis engine using `playTone()`, replacing broken zero-crossing frequency detection on virtual simulation time steps.
+  - AudioContext auto-unlocks on user gesture; frequency and amplitude are directly tied to connected AC and signal sources with smooth ramping and ear-safe compression.
+- **OhmMeter Measurement Accuracy**:
+  - Fixed resistance calculation using proper MNA test current excitation ($R = \frac{V}{I_{\text{test}}} = \frac{V_{\text{diff}}}{0.001}$).
+  - Displays "OFF" when the simulation is stopped and "O.L." when disconnected or over-range.
+- **Live Physical Telemetry Decimal Precision**:
+  - Enforced a strict maximum of 2 decimal places across all telemetry indicators (voltage, current, power, energy, component readouts) to prevent card resizing and visual jitter.
+- **Top Navigation Bar Overflow**:
+  - Made instruments toolbar horizontally scrollable on smaller screens (`overflow-x-auto`) and locked brand logo with `shrink-0 min-w-0`, preventing UI controls from clipping beyond the viewport.
+- **Wire Junction Removal**:
+  - Fully removed the wire junction feature and `+ Junction` button across solver, store, and UI files for a cleaner, unified wire management experience.
+
 ## [1.3.1] - 2026-09-05
 
 ### Fixed

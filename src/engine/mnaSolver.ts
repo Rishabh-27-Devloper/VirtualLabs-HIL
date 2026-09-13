@@ -252,8 +252,6 @@ export function solveMNA(
           break;
         }
         case 'ground':
-        case 'junction':
-          break;
         case 'speaker': {
           const R = Math.max(params.resistance ?? 8, 1);
           stampConductance(A, p('p'), p('n'), 1 / R);

@@ -4,13 +4,14 @@ import {
   Play, Pause, RotateCcw, Activity, Cpu, Radio, Zap,
   BookOpen, FolderOpen, FilePlus, Table2, LineChart,
   Undo2, Redo2, Sun, Moon, Sliders, Sparkles,
-  Menu, X, Layers, Settings,
+  Menu, X, Layers, Settings, Box,
 } from 'lucide-react';
 import { SaveLoadCircuitModal } from '@/components/modals/SaveLoadCircuitModal';
 import { NewProjectModal } from '@/components/modals/NewProjectModal';
 import { TruthTableModal } from '@/components/instruments/TruthTableModal';
 import { AICircuitModal } from '@/components/ai/AICircuitModal';
 import { CharacteristicCurveModal } from '@/components/instruments/CharacteristicCurveModal';
+import { CustomComponentModal } from '@/components/modals/CustomComponentModal';
 import { APP_VERSION } from '@/version';
 
 export const Navbar: React.FC = () => {
@@ -49,6 +50,8 @@ export const Navbar: React.FC = () => {
   const setShowCharacteristicCurve = useCircuitStore((s) => s.setShowCharacteristicCurve);
   const showAICircuitModal = useCircuitStore((s) => s.showAICircuitModal);
   const setShowAICircuitModal = useCircuitStore((s) => s.setShowAICircuitModal);
+  const showCustomComponentModal = useCircuitStore((s) => s.showCustomComponentModal);
+  const setShowCustomComponentModal = useCircuitStore((s) => s.setShowCustomComponentModal);
   const components = useCircuitStore((s) => s.components);
   const edges = useCircuitStore((s) => s.edges);
   const loadPreset = useCircuitStore((s) => s.loadPreset);
@@ -108,14 +111,14 @@ export const Navbar: React.FC = () => {
   return (
     <>
       <header
-        className={`h-14 border-b px-4 flex items-center justify-between select-none relative z-30 backdrop-blur-md transition-colors duration-200 gap-4 overflow-visible ${
+        className={`h-14 border-b px-3 flex items-center select-none relative z-30 backdrop-blur-md transition-colors duration-200 gap-2 min-w-0 overflow-hidden ${
           isDark
             ? 'bg-slate-950/95 border-slate-800 text-slate-100'
             : 'bg-white/95 border-slate-200 text-slate-900 shadow-sm'
         }`}
       >
         {/* ── Brand ── */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex items-center gap-2 shrink-0 min-w-0">
           <div className="flex items-center justify-center w-8 h-8 rounded-lg bg-gradient-to-tr from-cyan-600 to-blue-500 text-white shadow-md shadow-cyan-500/20">
             <Zap className="w-4 h-4 fill-white" />
           </div>
@@ -270,8 +273,9 @@ export const Navbar: React.FC = () => {
           </button>
         </div>
 
-        {/* ── Desktop Virtual Instruments ── */}
-        <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+        {/* ── Desktop Virtual Instruments (scrollable to prevent overflow) ── */}
+        <div className="hidden lg:flex items-center gap-1 flex-1 min-w-0 overflow-x-auto overflow-y-hidden scrollbar-hide pb-0.5">
+          <div className="flex items-center gap-1 min-w-max">
           <button
             onClick={() => setShowOscilloscope(!showOscilloscope)}
             className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border transition ${
@@ -390,10 +394,26 @@ export const Navbar: React.FC = () => {
             <Sparkles className="w-3.5 h-3.5 text-purple-400 fill-current" />
             <span>AI Circuit</span>
           </button>
+
+          <button
+            onClick={() => setShowCustomComponentModal(!showCustomComponentModal)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-bold border transition shadow-sm ${
+              showCustomComponentModal
+                ? 'bg-cyan-900 text-cyan-200 border-cyan-500 shadow-cyan-900/40'
+                : isDark
+                ? 'bg-slate-900/80 hover:bg-slate-850 text-cyan-300 border-cyan-700/60 hover:border-cyan-500'
+                : 'bg-cyan-50 hover:bg-cyan-100 text-cyan-800 border-cyan-300'
+            }`}
+            title="Design, Build, or Manage Custom Components (Black Box IC)"
+          >
+            <Box className="w-3.5 h-3.5 text-cyan-400" />
+            <span>Custom IC</span>
+          </button>
+          </div>
         </div>
 
         {/* ── Desktop Actions & Themes ── */}
-        <div className="hidden lg:flex items-center gap-1.5 shrink-0">
+        <div className="hidden lg:flex items-center gap-1 shrink-0">
           {/* Theme Switcher */}
           <button
             onClick={toggleTheme}
@@ -781,6 +801,10 @@ export const Navbar: React.FC = () => {
       <TruthTableModal />
       <CharacteristicCurveModal />
       <AICircuitModal />
+      <CustomComponentModal
+        isOpen={showCustomComponentModal}
+        onClose={() => setShowCustomComponentModal(false)}
+      />
     </>
   );
 };

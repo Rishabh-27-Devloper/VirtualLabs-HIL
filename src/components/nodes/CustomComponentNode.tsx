@@ -15,6 +15,7 @@ import type { ComponentKind, ComponentParams, PinDefinition } from '@/types/circ
 import {
   Zap, Activity, Cpu, Sliders, ToggleLeft, ToggleRight,
   Radio, Trash2, Gauge, RotateCw, Volume2, VolumeX,
+  Box, Filter, Layers,
 } from 'lucide-react';
 import { audioService } from '@/services/audioService';
 import { logger } from '@/utils/logger';
@@ -55,8 +56,8 @@ function formatVolts(v: number): string {
   if (!isFinite(v) || isNaN(v)) return '0.00 V';
   const abs = Math.abs(v);
   if (abs < 1e-6) return '0.00 V';
-  if (abs < 1e-3) return `${(v * 1e6).toFixed(1)} µV`;
-  if (abs < 1) return `${(v * 1000).toFixed(1)} mV`;
+  if (abs < 1e-3) return `${(v * 1e6).toFixed(2)} µV`;
+  if (abs < 1) return `${(v * 1000).toFixed(2)} mV`;
   if (abs < 1000) return `${v.toFixed(2)} V`;
   return `${(v / 1000).toFixed(2)} kV`;
 }
@@ -64,17 +65,17 @@ function formatVolts(v: number): string {
 function formatCurrent(i: number): string {
   if (!isFinite(i) || isNaN(i)) return '0.00 A';
   const abs = Math.abs(i);
-  if (abs < 1e-9) return '0.0 nA';
-  if (abs < 1e-6) return `${(i * 1e9).toFixed(1)} nA`;
-  if (abs < 1e-3) return `${(i * 1e6).toFixed(1)} µA`;
+  if (abs < 1e-9) return '0.00 nA';
+  if (abs < 1e-6) return `${(i * 1e9).toFixed(2)} nA`;
+  if (abs < 1e-3) return `${(i * 1e6).toFixed(2)} µA`;
   if (abs < 1) return `${(i * 1000).toFixed(2)} mA`;
-  return `${i.toFixed(3)} A`;
+  return `${i.toFixed(2)} A`;
 }
 
 function formatPower(p: number): string {
   if (!isFinite(p) || isNaN(p)) return '0.00 mW';
   const abs = Math.abs(p);
-  if (abs < 1e-6) return `${(p * 1e6).toFixed(1)} µW`;
+  if (abs < 1e-6) return `${(p * 1e6).toFixed(2)} µW`;
   if (abs < 1e-3) return `${(p * 1e3).toFixed(2)} mW`;
   if (abs < 1000) return `${p.toFixed(2)} W`;
   return `${(p / 1000).toFixed(2)} kW`;
@@ -83,11 +84,11 @@ function formatPower(p: number): string {
 function formatEnergy(j: number): string {
   if (!isFinite(j) || isNaN(j)) return '0.00 nJ';
   const abs = Math.abs(j);
-  if (abs < 1e-9) return `${(j * 1e12).toFixed(1)} pJ`;
-  if (abs < 1e-6) return `${(j * 1e9).toFixed(1)} nJ`;
-  if (abs < 1e-3) return `${(j * 1e6).toFixed(1)} µJ`;
+  if (abs < 1e-9) return `${(j * 1e12).toFixed(2)} pJ`;
+  if (abs < 1e-6) return `${(j * 1e9).toFixed(2)} nJ`;
+  if (abs < 1e-3) return `${(j * 1e6).toFixed(2)} µJ`;
   if (abs < 1) return `${(j * 1e3).toFixed(2)} mJ`;
-  return `${j.toFixed(3)} J`;
+  return `${j.toFixed(2)} J`;
 }
 
 export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, selected }) => {
@@ -101,6 +102,10 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
     ...(nodeData.params || {}),
     ...(comp?.params || {}),
   };
+  const customComponents = useCircuitStore((s) => s.customComponents);
+  const isCustom = kind.startsWith('custom_') || !!params.customComponentId;
+  const customDef = isCustom ? customComponents.find((c) => c.id === (params.customComponentId || kind)) : null;
+  const compName = customDef ? customDef.name : meta.name;
   const rotation = params.rotation ?? 0;
   const edges = useCircuitStore((s) => s.edges);
   const selectComponent = useCircuitStore((s) => s.selectComponent);
@@ -128,22 +133,59 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
   const simTime = useCircuitStore((s) => s.simulationState.currentTime);
 
   // Web Audio speaker synthesis hook
+  // Finds the connected AC/signal source and reads its frequency + amplitude directly.
   useEffect(() => {
-    if (kind === 'speaker' && isRunning) {
-      audioService.updateSpeaker(
+    if (kind !== 'speaker') return;
+    if (!isRunning) {
+      audioService.silenceSpeaker(id);
+      return;
+    }
+
+    // Look for a source component connected to the speaker's 'p' pin
+    const connectedSourceEdge = edges.find(e =>
+      (e.target === id && (e.targetHandle === 'p' || !e.targetHandle)) ||
+      (e.source === id && (e.sourceHandle === 'p' || !e.sourceHandle))
+    );
+    const sourceId = connectedSourceEdge
+      ? (connectedSourceEdge.target === id ? connectedSourceEdge.source : connectedSourceEdge.target)
+      : null;
+    const sourceComp = sourceId ? components[sourceId] : null;
+
+    let frequency = 0;
+    let amplitude = 0;
+
+    if (sourceComp) {
+      const sk = sourceComp.kind;
+      if (sk === 'ac_voltage' || sk === 'signal_generator') {
+        frequency = sourceComp.params.frequency ?? 1000;
+        amplitude = sourceComp.params.amplitude ?? (sourceComp.params.voltage ?? 5);
+      } else if (sk === 'dc_voltage') {
+        // DC drives a speaker with a click (DC offset), not really useful but allow it
+        frequency = 0;
+        amplitude = Math.abs(sourceComp.params.voltage ?? 0);
+      }
+    }
+
+    // Unlock audio context on simulation start (simulation start = user gesture was pressed)
+    audioService.unlockContext();
+
+    if (frequency >= 20 && frequency <= 20000 && amplitude > 0.01) {
+      audioService.playTone(
         id,
-        vDiff,
-        simTime,
+        frequency,
+        amplitude,
         params.speakerVolume ?? 50,
         params.speakerMuted ?? false
       );
-    } else if (kind === 'speaker') {
+    } else {
       audioService.silenceSpeaker(id);
     }
+
     return () => {
-      if (kind === 'speaker') audioService.removeSpeaker(id);
+      audioService.removeSpeaker(id);
     };
-  }, [id, kind, vDiff, isRunning, simTime, params.speakerVolume, params.speakerMuted]);
+  }, [id, kind, isRunning, edges, components, params.speakerVolume, params.speakerMuted]);
+
 
   // Keyboard shortcut 'R' to rotate when component is selected
   useEffect(() => {
@@ -170,13 +212,14 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
 
   const formatVal = (val?: number, unit = '') => {
     if (val === undefined) return '';
-    if (Math.abs(val) >= 1e6) return `${(val / 1e6).toFixed(1)}M${unit}`;
-    if (Math.abs(val) >= 1e3) return `${(val / 1e3).toFixed(1)}k${unit}`;
-    if (Math.abs(val) < 1e-9) return `${(val * 1e12).toFixed(0)}p${unit}`;
-    if (Math.abs(val) < 1e-6) return `${(val * 1e9).toFixed(0)}n${unit}`;
-    if (Math.abs(val) < 1e-3) return `${(val * 1e6).toFixed(1)}µ${unit}`;
-    if (Math.abs(val) < 1) return `${(val * 1e3).toFixed(1)}m${unit}`;
-    return `${val.toFixed(1)}${unit}`;
+    const abs = Math.abs(val);
+    if (abs >= 1e6) return `${(val / 1e6).toFixed(2)}M${unit}`;
+    if (abs >= 1e3) return `${(val / 1e3).toFixed(2)}k${unit}`;
+    if (abs < 1e-9) return `${(val * 1e12).toFixed(2)}p${unit}`;
+    if (abs < 1e-6) return `${(val * 1e9).toFixed(2)}n${unit}`;
+    if (abs < 1e-3) return `${(val * 1e6).toFixed(2)}µ${unit}`;
+    if (abs < 1) return `${(val * 1e3).toFixed(2)}m${unit}`;
+    return `${val.toFixed(2)}${unit}`;
   };
 
   const renderSymbol = () => {
@@ -581,7 +624,7 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                 }`}>
                   <span className="text-[10px] text-slate-500">{pinType.toUpperCase()}:</span>
                   <span className={isDigital ? (logic === 1 ? 'text-emerald-400 font-extrabold' : 'text-slate-400') : 'text-cyan-400 font-extrabold'}>
-                    {isDigital ? (logic === 1 ? '1 (HIGH)' : '0 (LOW)') : `${v.toFixed(3)} V`}
+                    {isDigital ? (logic === 1 ? '1 (HIGH)' : '0 (LOW)') : `${v.toFixed(2)} V`}
                   </span>
                 </div>
               </div>
@@ -619,7 +662,7 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                 }`}>
                   <span className="text-[10px] text-slate-500">{pinType.toUpperCase()}:</span>
                   <span className={isDigital ? (logic === 1 ? 'text-emerald-400 font-extrabold' : 'text-slate-400') : 'text-orange-400 font-extrabold'}>
-                    {isDigital ? (logic === 1 ? '1 (HIGH)' : '0 (LOW)') : `${v.toFixed(3)} V`}
+                    {isDigital ? (logic === 1 ? '1 (HIGH)' : '0 (LOW)') : `${v.toFixed(2)} V`}
                   </span>
                 </div>
               </div>
@@ -795,6 +838,40 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
             </div>
           );
         })()}
+        {/* ── Custom Component (Black Box IC) Symbol ── */}
+        {isCustom && customDef && (() => {
+          const cIconId = customDef.iconId || 'ic_chip';
+          const accent = customDef.iconColor === 'emerald' ? '#10b981' :
+                         customDef.iconColor === 'amber' ? '#f59e0b' :
+                         customDef.iconColor === 'purple' ? '#a855f7' :
+                         customDef.iconColor === 'rose' ? '#f43f5e' :
+                         customDef.iconColor === 'blue' ? '#3b82f6' : '#06b6d4';
+          return (
+            <div className="flex flex-col items-center justify-center gap-1 py-1 w-full text-center select-none">
+              {/* Top Notch of Dual-in-Line Package */}
+              <div className="w-8 h-1.5 bg-slate-950 border-b border-x border-slate-700 rounded-b-sm mb-0.5" />
+              <div
+                className="w-10 h-10 rounded-xl border flex items-center justify-center shadow-inner"
+                style={{ backgroundColor: `${accent}15`, borderColor: `${accent}50` }}
+              >
+                {cIconId === 'ic_chip' && <Cpu className="w-5 h-5" style={{ color: accent }} />}
+                {cIconId === 'black_box' && <Box className="w-5 h-5" style={{ color: accent }} />}
+                {cIconId === 'opamp_sym' && <Zap className="w-5 h-5" style={{ color: accent }} />}
+                {cIconId === 'amplifier' && <Activity className="w-5 h-5" style={{ color: accent }} />}
+                {cIconId === 'filter' && <Filter className="w-5 h-5" style={{ color: accent }} />}
+                {cIconId === 'logic_block' && <Layers className="w-5 h-5" style={{ color: accent }} />}
+                {cIconId === 'mcu' && <Radio className="w-5 h-5" style={{ color: accent }} />}
+                {cIconId === 'power_module' && <Sliders className="w-5 h-5" style={{ color: accent }} />}
+              </div>
+              <div className="text-[10px] font-mono font-bold text-slate-200 truncate max-w-[130px]">
+                {customDef.name}
+              </div>
+              <div className="text-[8px] font-mono text-slate-400">
+                {customDef.pins.length} PIN IC
+              </div>
+            </div>
+          );
+        })()}
       </div>
     );
   };
@@ -802,30 +879,6 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
   const compPins = getComponentPins(kind, params);
   const compDims = getComponentDimensions(kind, params);
 
-  if (kind === 'junction') {
-    return (
-      <div
-        onClick={() => selectComponent(id)}
-        className={`relative flex items-center justify-center w-7 h-7 rounded-full cursor-pointer transition-transform ${
-          selected ? 'scale-125' : 'hover:scale-110'
-        }`}
-      >
-        <Handle
-          type="source"
-          position={Position.Top}
-          id="p"
-          className={`w-3.5 h-3.5 rounded-full border-2 transition-all ${
-            selected
-              ? 'bg-amber-400 border-amber-300 shadow-[0_0_10px_rgba(251,191,36,0.8)]'
-              : isDark
-              ? 'bg-cyan-400 border-cyan-300 shadow-[0_0_8px_rgba(34,211,238,0.6)]'
-              : 'bg-cyan-600 border-cyan-700'
-          }`}
-          style={{ top: '50%', left: '50%', transform: 'translate(-50%, -50%)' }}
-        />
-      </div>
-    );
-  }
 
   return (
     <div
@@ -854,13 +907,14 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
         }`}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">
-          {meta.category === 'digital' && <Cpu className="w-3.5 h-3.5 text-green-500 shrink-0" />}
-          {meta.category === 'sources' && <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
-          {meta.category === 'instruments' && <Activity className="w-3.5 h-3.5 text-cyan-500 shrink-0" />}
-          {meta.category === 'hil' && <Radio className="w-3.5 h-3.5 text-orange-500 shrink-0" />}
-          {meta.category === 'controls' && <Sliders className="w-3.5 h-3.5 text-purple-500 shrink-0" />}
-          {meta.category === 'passives' && <Gauge className="w-3.5 h-3.5 text-blue-500 shrink-0" />}
-          <span className={`text-[11px] font-bold tracking-tight truncate ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>{meta.name}</span>
+          {isCustom && <Box className="w-3.5 h-3.5 text-cyan-400 shrink-0" />}
+          {!isCustom && meta.category === 'digital' && <Cpu className="w-3.5 h-3.5 text-green-500 shrink-0" />}
+          {!isCustom && meta.category === 'sources' && <Zap className="w-3.5 h-3.5 text-amber-500 shrink-0" />}
+          {!isCustom && meta.category === 'instruments' && <Activity className="w-3.5 h-3.5 text-cyan-500 shrink-0" />}
+          {!isCustom && meta.category === 'hil' && <Radio className="w-3.5 h-3.5 text-orange-500 shrink-0" />}
+          {!isCustom && meta.category === 'controls' && <Sliders className="w-3.5 h-3.5 text-purple-500 shrink-0" />}
+          {!isCustom && meta.category === 'passives' && <Gauge className="w-3.5 h-3.5 text-blue-500 shrink-0" />}
+          <span className={`text-[11px] font-bold tracking-tight truncate ${isDark ? 'text-slate-100' : 'text-slate-900'}`}>{compName}</span>
           {params.logicAnalyzerChannel !== undefined && (
             <span className="text-[8px] font-mono px-1 py-0.2 rounded bg-cyan-500/25 text-cyan-300 border border-cyan-500/50 font-bold shrink-0 shadow-sm">
               ⚡ CH{params.logicAnalyzerChannel}
@@ -1372,10 +1426,10 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
               </div>
               <div className="text-xl font-mono font-black text-cyan-300 tracking-wider drop-shadow-[0_0_8px_rgba(34,211,238,0.7)]">
                 {Math.abs(vDiff) < 0.001
-                  ? '0.000 V'
+                  ? '0.00 V'
                   : Math.abs(vDiff) < 1
-                  ? `${(vDiff * 1000).toFixed(1)} mV`
-                  : `${vDiff >= 0 ? '+' : ''}${vDiff.toFixed(3)} V`}
+                  ? `${(vDiff * 1000).toFixed(2)} mV`
+                  : `${vDiff >= 0 ? '+' : ''}${vDiff.toFixed(2)} V`}
               </div>
             </div>
           </div>
@@ -1400,34 +1454,45 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                 ? '0.00 mA'
                 : Math.abs(currentA) < 1
                 ? `${(currentA * 1000).toFixed(2)} mA`
-                : `${currentA.toFixed(3)} A`}
+                : `${currentA.toFixed(2)} A`}
             </div>
           </div>
         )}
 
         {/* ── OHMMETER BENCH DISPLAY ── */}
         {kind === 'ohmmeter' && (() => {
-          const measuredR = Math.abs(vDiff) * 1000;
-          let rLabel = '0.00 Ω';
-          if (measuredR > 20e6 || Math.abs(vDiff) > 20000) {
+          // Ohmmeter MNA stamps Itest = 1mA. So R_measured = Vdiff / Itest = Vdiff / 0.001
+          const vOhm = (compSimState?.nodeVoltages?.['p'] ?? 0) - (compSimState?.nodeVoltages?.['n'] ?? 0);
+          const measuredR = Math.abs(vOhm) / 1e-3;
+
+          let rLabel = '--- Ω';
+          if (!isRunning) {
+            rLabel = 'OFF';
+          } else if (Math.abs(vOhm) > 20) {
             rLabel = 'O.L.';
           } else if (measuredR >= 1e6) {
             rLabel = `${(measuredR / 1e6).toFixed(2)} MΩ`;
           } else if (measuredR >= 1e3) {
             rLabel = `${(measuredR / 1e3).toFixed(2)} kΩ`;
           } else if (measuredR >= 1) {
-            rLabel = `${measuredR.toFixed(1)} Ω`;
-          } else {
             rLabel = `${measuredR.toFixed(2)} Ω`;
+          } else {
+            rLabel = `${(measuredR * 1000).toFixed(2)} mΩ`;
           }
           return (
             <div className="w-full flex flex-col items-center gap-1.5">
               <div className="w-full bg-[#05110d] border-2 border-emerald-800/80 rounded-lg p-2 flex flex-col items-center shadow-inner">
                 <div className="w-full flex justify-between items-center text-[9px] font-mono text-emerald-400/80 mb-0.5">
                   <span>OHMMETER</span>
-                  <span className="text-amber-400 font-bold">AUTO</span>
+                  <span className={`font-bold ${isRunning ? 'text-amber-400' : 'text-slate-500'}`}>
+                    {isRunning ? 'AUTO' : '◼ OFF'}
+                  </span>
                 </div>
-                <div className="text-xl font-mono font-black text-emerald-300 tracking-wider drop-shadow-[0_0_8px_rgba(52,211,153,0.7)]">
+                <div className={`text-xl font-mono font-black tracking-wider ${
+                  isRunning
+                    ? 'text-emerald-300 drop-shadow-[0_0_8px_rgba(52,211,153,0.7)]'
+                    : 'text-slate-600'
+                }`}>
                   {rLabel}
                 </div>
               </div>
@@ -1563,7 +1628,7 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
             <div className={`flex justify-between w-full px-1 ${isDark ? 'text-slate-400' : 'text-slate-700 font-semibold'}`}>
               <span>V_diff:</span>
               <span className={isDark ? 'text-slate-200' : 'text-slate-900 font-bold'}>
-                {((compSimState?.nodeVoltages?.['inp'] ?? 0) - (compSimState?.nodeVoltages?.['inn'] ?? 0)).toFixed(3)} V
+                {((compSimState?.nodeVoltages?.['inp'] ?? 0) - (compSimState?.nodeVoltages?.['inn'] ?? 0)).toFixed(2)} V
               </span>
             </div>
           </div>

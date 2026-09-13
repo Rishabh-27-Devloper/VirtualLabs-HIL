@@ -5,7 +5,7 @@
 import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useCircuitStore, computeNetlist } from '@/store/circuitStore';
 import {
-  LineChart, X, Play, Square, Sparkles, FileSpreadsheet,
+  LineChart, X, Play, Square, Sparkles, FileSpreadsheet, Eye, EyeOff,
   Tag, Calculator, Sliders, Plus, Trash2, Zap
 } from 'lucide-react';
 import uPlot from 'uplot';
@@ -96,13 +96,11 @@ export const CharacteristicCurveModal: React.FC = () => {
   const theme = useCircuitStore((s) => s.theme);
   const isDark = theme === 'dark';
 
-  // Store actions for Derived Variables and Primary Markers
   const derivedVariables = useCircuitStore((s) => s.derivedVariables);
   const addDerivedVariable = useCircuitStore((s) => s.addDerivedVariable);
   const removeDerivedVariable = useCircuitStore((s) => s.removeDerivedVariable);
   const setAnalogMarker = useCircuitStore((s) => s.setAnalogMarker);
 
-  // Active Tab: 'plotter' | 'markers' | 'formulas'
   const [activeTab, setActiveTab] = useState<'plotter' | 'markers' | 'formulas'>('plotter');
 
   const chartRef = useRef<HTMLDivElement>(null);
@@ -112,7 +110,6 @@ export const CharacteristicCurveModal: React.FC = () => {
   const netlist = useMemo(() => computeNetlist(components, edges), [components, edges]);
   const availableVars = useMemo(() => extractCircuitVariables(netlist), [netlist]);
 
-  // Sweep Setup State
   const [sweepCompId, setSweepCompId] = useState<string>('');
   const [sweepParam, setSweepParam] = useState<'voltage' | 'amplitude' | 'frequency' | 'current' | 'resistance'>('voltage');
   const [sweepStart, setSweepStart] = useState<number>(0);
@@ -120,54 +117,61 @@ export const CharacteristicCurveModal: React.FC = () => {
   const [sweepSteps, setSweepSteps] = useState<number>(100);
   const [sweepScale, setSweepScale] = useState<'linear' | 'logarithmic'>('linear');
 
-  // Secondary Step (Family Curves)
   const [enableSecondary, setEnableSecondary] = useState<boolean>(false);
   const [secondaryCompId, setSecondaryCompId] = useState<string>('');
   const [secondaryParam, setSecondaryParam] = useState<string>('current');
   const [secondaryValuesStr, setSecondaryValuesStr] = useState<string>('10e-6, 20e-6, 30e-6, 40e-6, 50e-6');
 
-  // Axes Variables
   const [xAxisVarId, setXAxisVarId] = useState<string>('');
   const [yAxisVarId, setYAxisVarId] = useState<string>('');
 
-  // Selected Derived Variable or Custom Expression
   const [selectedDerivedId, setSelectedDerivedId] = useState<string>('');
   const [useFormula, setUseFormula] = useState<boolean>(false);
   const [formulaStr, setFormulaStr] = useState<string>('Vo / (Vi || 1e-6)');
 
-  // Sweep Execution State
   const [isSweeping, setIsSweeping] = useState<boolean>(false);
   const [progress, setProgress] = useState<number>(0);
   const [pointsDone, setPointsDone] = useState<number>(0);
   const [resultSeries, setResultSeries] = useState<CurveSeries[]>([]);
 
-  // Feedback notifications
+  const [visibleSeries, setVisibleSeries] = useState<boolean[]>([]);
+  
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const showToast = (msg: string) => {
     setToastMsg(msg);
     setTimeout(() => setToastMsg(null), 3000);
   };
 
-  // Form State for Adding New Derived Variable
   const [newVarName, setNewVarName] = useState<string>('Gv_custom');
   const [newVarFormula, setNewVarFormula] = useState<string>('Vo / Vi');
   const [newVarUnit, setNewVarUnit] = useState<string>('V/V');
   const [newVarDesc, setNewVarDesc] = useState<string>('Voltage Gain');
 
-  // Form State for Adding/Editing Primary Marker
   const [markerTargetCompId, setMarkerTargetCompId] = useState<string>('');
   const [markerKey, setMarkerKey] = useState<string>('v_drop');
   const [markerLabelText, setMarkerLabelText] = useState<string>('Vo');
 
-  // List of marked components
   const markedComponents = useMemo(() => {
     return Object.values(components).filter((c) => Boolean(c.params?.analogMarker?.label));
   }, [components]);
 
-  // Auto-select sensible defaults when available variables change
+  useEffect(() => {
+    setVisibleSeries(resultSeries.map(() => true));
+  }, [resultSeries.length]);
+
+  const toggleSeriesVisibility = (idx: number) => {
+    setVisibleSeries(prev => {
+      const next = [...prev];
+      next[idx] = !next[idx];
+      if (uplotInstance.current) {
+        uplotInstance.current.setSeries(idx + 1, { show: next[idx] });
+      }
+      return next;
+    });
+  };
+
   useEffect(() => {
     if (availableVars.length === 0) return;
-
     if (!sweepCompId) {
       const sourceComp = Object.values(components).find((c) =>
         c.kind === 'dc_voltage' || c.kind === 'ac_voltage' || c.kind === 'current_source'
@@ -179,7 +183,6 @@ export const CharacteristicCurveModal: React.FC = () => {
         else setSweepParam('voltage');
       }
     }
-
     if (!xAxisVarId) {
       const markedX = availableVars.find((v) => v.isMarked && (v.markerLabel === 'Vi' || v.markerLabel === 'f' || v.markerLabel === 'Vcc'));
       if (markedX) setXAxisVarId(markedX.id);
@@ -189,7 +192,6 @@ export const CharacteristicCurveModal: React.FC = () => {
         else if (availableVars[0]) setXAxisVarId(availableVars[0].id);
       }
     }
-
     if (!yAxisVarId) {
       const markedY = availableVars.find((v) => v.isMarked && (v.markerLabel === 'Vo' || v.markerLabel === 'Ic' || v.markerLabel === 'Vce'));
       if (markedY) setYAxisVarId(markedY.id);
@@ -201,12 +203,9 @@ export const CharacteristicCurveModal: React.FC = () => {
     }
   }, [availableVars, components, sweepCompId, xAxisVarId, yAxisVarId]);
 
-  // Auto-Tag Circuit Markers (Like Digital Truth Table)
   const handleAutoTagMarkers = () => {
     const comps = Object.values(components);
     let count = 0;
-
-    // 1. Tag Vi: Input source (AC voltage or DC supply)
     const inputComp = comps.find((c) => c.kind === 'ac_voltage' || c.kind === 'signal_generator' || (c.kind === 'dc_voltage' && !c.label.toLowerCase().includes('cc')));
     if (inputComp) {
       setAnalogMarker(inputComp.id, {
@@ -215,15 +214,11 @@ export const CharacteristicCurveModal: React.FC = () => {
       });
       count++;
     }
-
-    // 2. Tag Vcc: DC power rail
     const vccComp = comps.find((c) => c.kind === 'dc_voltage' && (c.label.toLowerCase().includes('cc') || c.id !== inputComp?.id));
     if (vccComp) {
       setAnalogMarker(vccComp.id, { label: 'Vcc', variableKey: 'voltage' });
       count++;
     }
-
-    // 3. Tag Vo: Output load / resistor / opamp
     const outputComp = comps.find((c) => (c.kind === 'resistor' && c.id !== inputComp?.id) || c.kind === 'opamp');
     if (outputComp) {
       setAnalogMarker(outputComp.id, {
@@ -232,19 +227,15 @@ export const CharacteristicCurveModal: React.FC = () => {
       });
       count++;
     }
-
-    // 4. Tag Transistor: Vce & Ic
     const bjtComp = comps.find((c) => c.kind === 'bjt_npn' || c.kind === 'bjt_pnp');
     if (bjtComp) {
       setAnalogMarker(bjtComp.id, { label: 'Vce', variableKey: 'vce' });
       count++;
     }
-
     showToast(`Tagged ${count} circuit primary variable markers!`);
     logger.success('engine', `Auto-tagged ${count} circuit analog variable markers.`);
   };
 
-  // Quick Apply Presets
   const applyPreset = (presetKey: string) => {
     switch (presetKey) {
       case 'diode_iv': {
@@ -365,12 +356,40 @@ export const CharacteristicCurveModal: React.FC = () => {
         }
         break;
       }
+      case 'mosfet_output': {
+        const mosfet = Object.values(components).find((c) => c.kind === 'mosfet_n' || c.kind === 'mosfet_p');
+        const vdsSource = Object.values(components).find((c) => c.kind === 'dc_voltage');
+        const vgsSource = Object.values(components).find((c) => c.kind === 'dc_voltage' && c.id !== vdsSource?.id);
+        if (mosfet && vdsSource) {
+          setSweepCompId(vdsSource.id);
+          setSweepParam('voltage');
+          setSweepStart(0);
+          setSweepStop(10);
+          setSweepSteps(100);
+          setSweepScale('linear');
+          setXAxisVarId(mosfet.id + ':vds');
+          setYAxisVarId(mosfet.id + ':id');
+          if (vgsSource) {
+            setEnableSecondary(true);
+            setSecondaryCompId(vgsSource.id);
+            setSecondaryParam('voltage');
+            setSecondaryValuesStr('1, 2, 3, 4, 5');
+          }
+          setUseFormula(false);
+          setActiveTab('plotter');
+          showToast('Loaded MOSFET Output Curves Preset');
+        }
+        break;
+      }
       default:
         break;
     }
   };
 
-  // Run Parameter Sweep
+  const hasBjt = Object.values(components).some(c => c.kind === 'bjt_npn' || c.kind === 'bjt_pnp');
+  const hasDiode = Object.values(components).some(c => c.kind === 'diode' || c.kind === 'zener');
+  const hasMosfet = Object.values(components).some(c => c.kind === 'mosfet_n' || c.kind === 'mosfet_p');
+
   const handleRunSweep = useCallback(() => {
     if (!sweepCompId || !xAxisVarId || !yAxisVarId) {
       showToast('Please select a swept source, X-axis, and Y-axis variable.');
@@ -440,7 +459,6 @@ export const CharacteristicCurveModal: React.FC = () => {
     setIsSweeping(false);
   };
 
-  // Select a derived variable to plot on Y-axis
   const handleSelectDerivedVariable = (derivedVarId: string) => {
     setSelectedDerivedId(derivedVarId);
     if (!derivedVarId) {
@@ -455,7 +473,6 @@ export const CharacteristicCurveModal: React.FC = () => {
     }
   };
 
-  // Handle adding new custom derived variable
   const handleCreateDerivedVariable = () => {
     if (!newVarName.trim() || !newVarFormula.trim()) {
       showToast('Please provide both name and formula.');
@@ -472,7 +489,6 @@ export const CharacteristicCurveModal: React.FC = () => {
     setNewVarFormula('');
   };
 
-  // Handle setting primary marker from modal
   const handleSaveMarker = () => {
     if (!markerTargetCompId || !markerLabelText.trim()) {
       showToast('Select a component and label.');
@@ -485,7 +501,6 @@ export const CharacteristicCurveModal: React.FC = () => {
     showToast(`Marked [${markerLabelText.trim()}] on ${markerTargetCompId}`);
   };
 
-  // uPlot rendering effect
   useEffect(() => {
     if (!chartRef.current || resultSeries.length === 0) return;
 
@@ -593,7 +608,7 @@ export const CharacteristicCurveModal: React.FC = () => {
         uplotInstance.current = null;
       }
     };
-  }, [resultSeries, isDark, xAxisVarId, yAxisVarId, availableVars, useFormula, formulaStr]);
+  }, [resultSeries, isDark, xAxisVarId, yAxisVarId, availableVars, useFormula, formulaStr, components, sweepCompId, sweepParam]);
 
   const handleExportCSV = () => {
     if (resultSeries.length === 0) return;
@@ -614,9 +629,34 @@ export const CharacteristicCurveModal: React.FC = () => {
 
   if (!show) return null;
 
+  let statsBar = null;
+  if (resultSeries.length > 0) {
+    const base = resultSeries[0];
+    if (base && base.points.length > 0) {
+      const xs = base.points.map(p => p.x);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      let minY = Infinity;
+      let maxY = -Infinity;
+      resultSeries.forEach(s => {
+        const ys = s.points.map(p => p.y);
+        minY = Math.min(minY, ...ys);
+        maxY = Math.max(maxY, ...ys);
+      });
+      statsBar = (
+        <div className="flex items-center gap-6 px-4 py-2 bg-slate-900 border-t border-slate-800 text-xs font-mono text-slate-400">
+          <div>X Range: {formatHoverValue(minX)} → {formatHoverValue(maxX)}</div>
+          <div>Y Range: {formatHoverValue(minY)} → {formatHoverValue(maxY)}</div>
+          <div>Points: {base.points.length}</div>
+        </div>
+      );
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-2 sm:p-4 animate-in fade-in duration-200">
-      <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-6xl overflow-hidden flex flex-col max-h-[95vh]">
+      <div className="bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl w-full max-w-7xl overflow-hidden flex flex-col max-h-[95vh]">
+        
         {/* Header */}
         <div className="flex items-center justify-between px-4 py-3 bg-slate-950 border-b border-slate-800 gap-2 flex-wrap sm:flex-nowrap">
           <div className="flex items-center gap-2.5">
@@ -643,58 +683,7 @@ export const CharacteristicCurveModal: React.FC = () => {
             </div>
           </div>
 
-          {/* Navigation Tabs */}
-          <div className="flex items-center gap-1 bg-slate-900 p-1 rounded-xl border border-slate-800">
-            <button
-              onClick={() => setActiveTab('plotter')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                activeTab === 'plotter'
-                  ? 'bg-cyan-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Sliders className="w-3.5 h-3.5" />
-              <span>Sweep & Plotter</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('markers')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                activeTab === 'markers'
-                  ? 'bg-emerald-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Tag className="w-3.5 h-3.5" />
-              <span>Primary Markers ({markedComponents.length})</span>
-            </button>
-            <button
-              onClick={() => setActiveTab('formulas')}
-              className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition ${
-                activeTab === 'formulas'
-                  ? 'bg-purple-500 text-slate-950 shadow-sm'
-                  : 'text-slate-400 hover:text-white'
-              }`}
-            >
-              <Calculator className="w-3.5 h-3.5" />
-              <span>Formulas ({derivedVariables.length})</span>
-            </button>
-          </div>
-
           <div className="flex items-center gap-2">
-            <select
-              onChange={(e) => applyPreset(e.target.value)}
-              defaultValue=""
-              className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-slate-300 border border-slate-700 text-xs font-medium outline-none cursor-pointer hover:border-cyan-600 transition hidden md:block"
-            >
-              <option value="" disabled>Load Preset Curve...</option>
-              <option value="diode_iv">Diode Forward I-V Curve (Id vs Vd)</option>
-              <option value="bjt_output">Transistor Output Curves (Ic vs Vce)</option>
-              <option value="bjt_transfer">Transistor Transfer Curve (Ic vs Vbe)</option>
-              <option value="bjt_vcc_vce">BJT DC Bias (Vcc vs Vce)</option>
-              <option value="gain_frequency">Bode Frequency Gain (Vo/Vi vs f)</option>
-              <option value="gain_amplitude">Voltage Gain vs Amplitude (Vo/Vi vs Vi)</option>
-            </select>
-
             {isSweeping ? (
               <button
                 onClick={handleStopSweep}
@@ -731,7 +720,6 @@ export const CharacteristicCurveModal: React.FC = () => {
           </div>
         </div>
 
-        {/* Toast Alert Banner */}
         {toastMsg && (
           <div className="bg-cyan-950/90 border-b border-cyan-800 px-4 py-1.5 text-xs text-cyan-300 font-mono flex items-center justify-between animate-in slide-in-from-top-2">
             <span>ℹ {toastMsg}</span>
@@ -739,551 +727,338 @@ export const CharacteristicCurveModal: React.FC = () => {
           </div>
         )}
 
-        {/* Work Area */}
-        <div className="flex flex-col lg:flex-row flex-1 overflow-y-auto lg:overflow-hidden">
-          {/* TAB 1: PLOTTER CONTROLS */}
-          {activeTab === 'plotter' && (
-            <div className="w-full lg:w-80 bg-slate-950/90 border-r border-slate-800 p-3 sm:p-4 flex flex-col gap-3 overflow-y-auto text-xs shrink-0 animate-in fade-in">
-              {/* 1. Swept Independent Source */}
-              <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
-                <span className="font-bold text-cyan-400 font-mono block text-[11px]">
-                  1. Swept Independent Variable (X)
-                </span>
+        <div className="flex flex-col lg:flex-row flex-1 overflow-hidden">
+          
+          {/* LEFT PANEL */}
+          <div className="w-full lg:w-72 bg-slate-950/90 border-r border-slate-800 flex flex-col overflow-y-auto text-xs shrink-0 relative">
+            <div className="flex items-center gap-1 bg-slate-900 p-2 border-b border-slate-800 sticky top-0 z-10">
+              <button onClick={() => setActiveTab('plotter')} className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold transition ${activeTab === 'plotter' ? 'bg-cyan-500 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'}`}>
+                <Sliders className="w-3.5 h-3.5" />
+                <span>Sweep</span>
+              </button>
+              <button onClick={() => setActiveTab('markers')} className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold transition ${activeTab === 'markers' ? 'bg-emerald-500 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'}`}>
+                <Tag className="w-3.5 h-3.5" />
+                <span>Markers</span>
+              </button>
+              <button onClick={() => setActiveTab('formulas')} className={`flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-semibold transition ${activeTab === 'formulas' ? 'bg-purple-500 text-slate-950 shadow-sm' : 'text-slate-400 hover:text-white'}`}>
+                <Calculator className="w-3.5 h-3.5" />
+                <span>Formulas</span>
+              </button>
+            </div>
 
-                <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Swept Component</label>
-                  <select
-                    value={sweepCompId}
-                    onChange={(e) => {
-                      const newId = e.target.value;
-                      setSweepCompId(newId);
-                      const c = components[newId];
-                      if (c) {
-                        if (c.kind === 'current_source') {
-                          setSweepParam('current');
-                          setXAxisVarId(`${newId}:current`);
-                        } else if (c.kind === 'ac_voltage' || c.kind === 'signal_generator') {
-                          setSweepParam('frequency');
-                          setXAxisVarId(`${newId}:frequency`);
-                        } else if (c.kind === 'resistor') {
-                          setSweepParam('resistance');
-                          setXAxisVarId(`${newId}:resistance`);
-                        } else {
-                          setSweepParam('voltage');
-                          setXAxisVarId(`${newId}:voltage`);
+            {activeTab === 'plotter' && (
+              <div className="p-3 space-y-4 animate-in fade-in">
+                
+                {/* Section 1 */}
+                <div className="space-y-2.5">
+                  <span className="font-bold text-cyan-400 font-mono block text-[11px]">1. Sweep Setup</span>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Swept Component</label>
+                    <select
+                      value={sweepCompId}
+                      onChange={(e) => {
+                        const newId = e.target.value;
+                        setSweepCompId(newId);
+                        const c = components[newId];
+                        if (c) {
+                          if (c.kind === 'current_source') {
+                            setSweepParam('current');
+                            setXAxisVarId(`${newId}:current`);
+                          } else if (c.kind === 'ac_voltage' || c.kind === 'signal_generator') {
+                            setSweepParam('frequency');
+                            setXAxisVarId(`${newId}:frequency`);
+                          } else if (c.kind === 'resistor') {
+                            setSweepParam('resistance');
+                            setXAxisVarId(`${newId}:resistance`);
+                          } else {
+                            setSweepParam('voltage');
+                            setXAxisVarId(`${newId}:voltage`);
+                          }
                         }
-                      }
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
-                  >
-                    <option value="" disabled>Select Swept Component...</option>
-                    {Object.values(components).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.params?.analogMarker ? `📈 [${c.params.analogMarker.label}] ` : ''}{c.label || c.id} ({c.kind})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Swept Parameter</label>
-                  <select
-                    value={sweepParam}
-                    onChange={(e) => {
-                      const newParam = e.target.value as any;
-                      setSweepParam(newParam);
-                      if (sweepCompId) {
-                        setXAxisVarId(`${sweepCompId}:${newParam}`);
-                      }
-                    }}
-                    className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
-                  >
-                    <option value="voltage">Voltage / DC Bias (V)</option>
-                    <option value="amplitude">AC Peak Amplitude (V)</option>
-                    <option value="frequency">AC Frequency (Hz)</option>
-                    <option value="current">Current (A)</option>
-                    <option value="resistance">Resistance (Ohms)</option>
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Start Value</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={sweepStart}
-                      onChange={(e) => setSweepStart(parseFloat(e.target.value) || 0)}
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Stop Value</label>
-                    <input
-                      type="number"
-                      step="any"
-                      value={sweepStop}
-                      onChange={(e) => setSweepStop(parseFloat(e.target.value) || 0)}
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Steps (10-500)</label>
-                    <input
-                      type="number"
-                      min="10"
-                      max="500"
-                      value={sweepSteps}
-                      onChange={(e) => setSweepSteps(parseInt(e.target.value) || 100)}
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Scale</label>
-                    <select
-                      value={sweepScale}
-                      onChange={(e) => setSweepScale(e.target.value as any)}
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
                     >
-                      <option value="linear">Linear</option>
-                      <option value="logarithmic">Logarithmic (Bode)</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              {/* 2. Family Curves (Step 2nd Var) */}
-              <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-amber-400 font-mono text-[11px]">
-                    2. Family of Curves (Step 2nd Var)
-                  </span>
-                  <input
-                    type="checkbox"
-                    checked={enableSecondary}
-                    onChange={(e) => setEnableSecondary(e.target.checked)}
-                    className="accent-amber-500 w-3.5 h-3.5 cursor-pointer"
-                  />
-                </div>
-
-                {enableSecondary && (
-                  <div className="space-y-2 pt-1 animate-in fade-in">
-                    <select
-                      value={secondaryCompId}
-                      onChange={(e) => setSecondaryCompId(e.target.value)}
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
-                    >
-                      <option value="" disabled>Select Stepped Component...</option>
+                      <option value="" disabled>Select Swept Component...</option>
                       {Object.values(components).map((c) => (
                         <option key={c.id} value={c.id}>
-                          {c.label || c.id} ({c.kind})
+                          {c.params?.analogMarker ? `📈 [${c.params.analogMarker.label}] ` : ''}{c.label || c.id} ({c.kind})
                         </option>
                       ))}
                     </select>
-
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Swept Parameter</label>
+                    <select
+                      value={sweepParam}
+                      onChange={(e) => {
+                        const newParam = e.target.value as any;
+                        setSweepParam(newParam);
+                        if (sweepCompId) setXAxisVarId(`${sweepCompId}:${newParam}`);
+                      }}
+                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
+                    >
+                      <option value="voltage">Voltage / DC Bias (V)</option>
+                      <option value="amplitude">AC Peak Amplitude (V)</option>
+                      <option value="frequency">AC Frequency (Hz)</option>
+                      <option value="current">Current (A)</option>
+                      <option value="resistance">Resistance (Ohms)</option>
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[10px] text-slate-400 block mb-0.5">Step Values (Comma-Separated)</label>
-                      <input
-                        type="text"
-                        value={secondaryValuesStr}
-                        onChange={(e) => setSecondaryValuesStr(e.target.value)}
-                        placeholder="10e-6, 20e-6, 30e-6"
-                        className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none"
-                      />
+                      <label className="text-[10px] text-slate-400 block mb-1">Start Value</label>
+                      <input type="number" step="any" value={sweepStart} onChange={(e) => setSweepStart(parseFloat(e.target.value) || 0)} className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none" />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Stop Value</label>
+                      <input type="number" step="any" value={sweepStop} onChange={(e) => setSweepStop(parseFloat(e.target.value) || 0)} className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none" />
                     </div>
                   </div>
-                )}
-              </div>
-
-              {/* 3. Plotted Axes & Derived Variables */}
-              <div className="p-3 rounded-xl bg-slate-900/90 border border-slate-800 space-y-2.5">
-                <span className="font-bold text-purple-400 font-mono block text-[11px]">
-                  3. Plotted Variables (X vs Y)
-                </span>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">X-Axis Variable</label>
-                  <select
-                    value={xAxisVarId}
-                    onChange={(e) => setXAxisVarId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
-                  >
-                    <option value="__swept__">
-                      ⚡ Swept Parameter ({components[sweepCompId]?.label || sweepCompId || 'Source'} {sweepParam})
-                    </option>
-                    {availableVars.map((v) => (
-                      <option key={v.id} value={v.id}>
-                        {v.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Y-Axis Variable (or Derived Formula)</label>
-                  <select
-                    value={selectedDerivedId || yAxisVarId}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      if (val.startsWith('derived:')) {
-                        const dId = val.replace('derived:', '');
-                        handleSelectDerivedVariable(dId);
-                      } else {
-                        setSelectedDerivedId('');
-                        setYAxisVarId(val);
-                        setUseFormula(false);
-                      }
-                    }}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
-                  >
-                    <optgroup label="📐 Derived Mathematical Variables">
-                      {derivedVariables.map((d) => (
-                        <option key={d.id} value={`derived:${d.id}`}>
-                          📐 [{d.name}] {d.formula} ({d.unit})
-                        </option>
-                      ))}
-                    </optgroup>
-                    <optgroup label="📈 Primary Circuit Variables">
-                      {availableVars.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.label}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </div>
-
-                {/* Custom Expression Override */}
-                <div className="pt-2 border-t border-slate-800 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[10px] text-slate-300 font-medium">Formula Expression</span>
-                    <input
-                      type="checkbox"
-                      checked={useFormula}
-                      onChange={(e) => setUseFormula(e.target.checked)}
-                      className="accent-purple-500 w-3.5 h-3.5 cursor-pointer"
-                    />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Steps</label>
+                      <input type="number" min="10" max="500" value={sweepSteps} onChange={(e) => setSweepSteps(parseInt(e.target.value) || 100)} className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none" />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Scale</label>
+                      <select value={sweepScale} onChange={(e) => setSweepScale(e.target.value as any)} className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none">
+                        <option value="linear">Linear</option>
+                        <option value="logarithmic">Logarithmic</option>
+                      </select>
+                    </div>
                   </div>
+                </div>
 
-                  {useFormula && (
-                    <div className="space-y-1.5 animate-in fade-in">
-                      <input
-                        type="text"
-                        value={formulaStr}
-                        onChange={(e) => setFormulaStr(e.target.value)}
-                        placeholder="Vo / (Vi || 1e-6)"
-                        className="w-full px-2 py-1 rounded bg-slate-950 border border-purple-600/50 font-mono text-cyan-300 text-xs outline-none"
-                      />
-                      <div className="flex gap-1 flex-wrap font-mono text-[9px]">
-                        <button
-                          onClick={() => setFormulaStr('Vo / (Vi || 1e-6)')}
-                          className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                        >
-                          Vo/Vi
-                        </button>
-                        <button
-                          onClick={() => setFormulaStr('20 * log10(abs(Vo / (Vi || 1e-6)))')}
-                          className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                        >
-                          Gain (dB)
-                        </button>
-                        <button
-                          onClick={() => setFormulaStr('Vo * Io')}
-                          className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                        >
-                          P=Vo*Io
-                        </button>
-                        <button
-                          onClick={() => setFormulaStr('Vce * Ic')}
-                          className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                        >
-                          P=Vce*Ic
-                        </button>
+                {/* Section 2 */}
+                <div className="space-y-2 border-t border-slate-800 pt-3">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-amber-400 font-mono text-[11px]">2. Family Curves</span>
+                    <input type="checkbox" checked={enableSecondary} onChange={(e) => setEnableSecondary(e.target.checked)} className="accent-amber-500 w-3.5 h-3.5 cursor-pointer" />
+                  </div>
+                  {enableSecondary && (
+                    <div className="space-y-2 pt-1 animate-in fade-in">
+                      <select value={secondaryCompId} onChange={(e) => setSecondaryCompId(e.target.value)} className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none">
+                        <option value="" disabled>Select Stepped Component...</option>
+                        {Object.values(components).map((c) => (
+                          <option key={c.id} value={c.id}>{c.label || c.id} ({c.kind})</option>
+                        ))}
+                      </select>
+                      <div>
+                        <label className="text-[10px] text-slate-400 block mb-0.5">Step Values (Comma-Separated)</label>
+                        <input type="text" value={secondaryValuesStr} onChange={(e) => setSecondaryValuesStr(e.target.value)} placeholder="10e-6, 20e-6, 30e-6" className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none" />
                       </div>
                     </div>
                   )}
                 </div>
-              </div>
-            </div>
-          )}
 
-          {/* TAB 2: PRIMARY VARIABLE MARKERS (TRUTH TABLE STYLE) */}
-          {activeTab === 'markers' && (
-            <div className="w-full lg:w-96 bg-slate-950/90 border-r border-slate-800 p-4 flex flex-col gap-4 overflow-y-auto text-xs shrink-0 animate-in fade-in">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-bold text-emerald-400 text-xs font-mono">
-                    📈 Primary Variable Markers
-                  </h3>
-                  <p className="text-[10px] text-slate-400">
-                    Analog variables marked on components (like Digital Truth Table logic).
-                  </p>
-                </div>
-                <button
-                  onClick={handleAutoTagMarkers}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] transition shadow-md"
-                >
-                  <Zap className="w-3 h-3" />
-                  <span>Auto-Tag</span>
-                </button>
-              </div>
-
-              {/* Set Marker Form */}
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
-                <span className="font-bold text-slate-200 block text-[11px]">
-                  Mark Component Variable
-                </span>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Target Component</label>
-                  <select
-                    value={markerTargetCompId}
-                    onChange={(e) => setMarkerTargetCompId(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
-                  >
-                    <option value="" disabled>Select component to mark...</option>
-                    {Object.values(components).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.label || c.id} ({c.kind})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2">
+                {/* Section 3 */}
+                <div className="space-y-2.5 border-t border-slate-800 pt-3">
+                  <span className="font-bold text-purple-400 font-mono block text-[11px]">3. Axes Variables</span>
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Variable Kind</label>
-                    <select
-                      value={markerKey}
-                      onChange={(e) => setMarkerKey(e.target.value)}
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
-                    >
-                      <option value="voltage">Voltage (V)</option>
-                      <option value="amplitude">AC Amplitude (V)</option>
-                      <option value="frequency">Frequency (Hz)</option>
-                      <option value="v_drop">Voltage Drop (V_R)</option>
-                      <option value="current">Current (I)</option>
-                      <option value="vce">V_CE (BJT)</option>
-                      <option value="vbe">V_BE (BJT)</option>
-                      <option value="ic">I_C (Collector Current)</option>
-                      <option value="vds">V_DS (MOSFET)</option>
-                      <option value="vgs">V_GS (MOSFET)</option>
-                      <option value="id">I_D (Drain Current)</option>
-                      <option value="vout">V_out (OpAmp)</option>
+                    <label className="text-[10px] text-slate-400 block mb-1">X-Axis Variable</label>
+                    <select value={xAxisVarId} onChange={(e) => setXAxisVarId(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none">
+                      <option value="__swept__">⚡ Swept Parameter ({components[sweepCompId]?.label || sweepCompId || 'Source'} {sweepParam})</option>
+                      {availableVars.map((v) => (
+                        <option key={v.id} value={v.id}>{v.label}</option>
+                      ))}
                     </select>
                   </div>
                   <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Marker Label</label>
-                    <input
-                      type="text"
-                      value={markerLabelText}
-                      onChange={(e) => setMarkerLabelText(e.target.value)}
-                      placeholder="e.g. Vi, Vo"
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-emerald-400 text-xs outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-1.5 flex-wrap">
-                  {['Vi', 'Vo', 'Vcc', 'Vce', 'Ic', 'f', 'Io'].map((sug) => (
-                    <button
-                      key={sug}
-                      onClick={() => setMarkerLabelText(sug)}
-                      className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-[10px]"
+                    <label className="text-[10px] text-slate-400 block mb-1">Y-Axis Variable</label>
+                    <select
+                      value={selectedDerivedId || yAxisVarId}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        if (val.startsWith('derived:')) {
+                          const dId = val.replace('derived:', '');
+                          handleSelectDerivedVariable(dId);
+                        } else {
+                          setSelectedDerivedId('');
+                          setYAxisVarId(val);
+                          setUseFormula(false);
+                        }
+                      }}
+                      className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none"
                     >
-                      {sug}
-                    </button>
-                  ))}
-                </div>
-
-                <button
-                  onClick={handleSaveMarker}
-                  className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-white text-xs transition"
-                >
-                  Set Primary Variable Marker
-                </button>
-              </div>
-
-              {/* List of Marked Components */}
-              <div className="space-y-2">
-                <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">
-                  Active Circuit Markers ({markedComponents.length})
-                </span>
-
-                {markedComponents.length === 0 ? (
-                  <div className="p-4 rounded-xl bg-slate-900/50 border border-dashed border-slate-800 text-center text-slate-500 space-y-1">
-                    <Tag className="w-5 h-5 mx-auto text-slate-600" />
-                    <p className="text-xs">No primary markers tagged yet.</p>
-                    <p className="text-[10px]">Click "Auto-Tag" or select a component above to mark variables like Vi and Vo.</p>
+                      <optgroup label="📐 Derived Mathematical Variables">
+                        {derivedVariables.map((d) => (
+                          <option key={d.id} value={`derived:${d.id}`}>📐 [{d.name}] {d.formula} ({d.unit})</option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="📈 Primary Circuit Variables">
+                        {availableVars.map((v) => (
+                          <option key={v.id} value={v.id}>{v.label}</option>
+                        ))}
+                      </optgroup>
+                    </select>
                   </div>
-                ) : (
-                  markedComponents.map((c) => (
-                    <div
-                      key={c.id}
-                      className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between"
-                    >
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                          📈 [{c.params.analogMarker?.label}]
-                        </span>
-                        <div>
-                          <span className="text-xs text-white font-medium block">
-                            {c.label || c.id}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            Variable: {c.params.analogMarker?.variableKey}
-                          </span>
-                        </div>
-                      </div>
-                      <button
-                        onClick={() => setAnalogMarker(c.id, null)}
-                        className="p-1 rounded text-slate-500 hover:text-red-400 transition"
-                        title="Remove Marker"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: FORMULAS & DERIVED VARIABLES */}
-          {activeTab === 'formulas' && (
-            <div className="w-full lg:w-96 bg-slate-950/90 border-r border-slate-800 p-4 flex flex-col gap-4 overflow-y-auto text-xs shrink-0 animate-in fade-in">
-              <div>
-                <h3 className="font-bold text-purple-400 text-xs font-mono">
-                  📐 Formulas & Derived Variables
-                </h3>
-                <p className="text-[10px] text-slate-400">
-                  Create secondary or tertiary variables (e.g. Gain Gv = Vo / Vi, Power P = Vo * Io).
-                </p>
-              </div>
-
-              {/* Add Derived Variable Form */}
-              <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
-                <span className="font-bold text-slate-200 block text-[11px]">
-                  Create Derived Variable
-                </span>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Variable Name</label>
-                    <input
-                      type="text"
-                      value={newVarName}
-                      onChange={(e) => setNewVarName(e.target.value)}
-                      placeholder="Gv"
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-purple-400 text-xs outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10px] text-slate-400 block mb-1">Unit</label>
-                    <input
-                      type="text"
-                      value={newVarUnit}
-                      onChange={(e) => setNewVarUnit(e.target.value)}
-                      placeholder="V/V, dB, W"
-                      className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Mathematical Formula</label>
-                  <input
-                    type="text"
-                    value={newVarFormula}
-                    onChange={(e) => setNewVarFormula(e.target.value)}
-                    placeholder="Vo / Vi"
-                    className="w-full px-2 py-1 rounded bg-slate-950 border border-purple-600/50 font-mono text-cyan-300 text-xs outline-none"
-                  />
-                </div>
-
-                <div className="flex gap-1 flex-wrap font-mono text-[10px]">
-                  {['Vo', 'Vi', 'Vcc', 'Vce', 'Ic', 'f', '/', '*', '+', '-', 'log10', 'abs'].map((token) => (
-                    <button
-                      key={token}
-                      onClick={() => setNewVarFormula((prev) => (prev ? prev + ' ' + token : token))}
-                      className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300"
-                    >
-                      {token}
-                    </button>
-                  ))}
-                </div>
-
-                <div>
-                  <label className="text-[10px] text-slate-400 block mb-1">Description (Optional)</label>
-                  <input
-                    type="text"
-                    value={newVarDesc}
-                    onChange={(e) => setNewVarDesc(e.target.value)}
-                    placeholder="e.g. Small-signal Voltage Gain"
-                    className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none"
-                  />
-                </div>
-
-                <button
-                  onClick={handleCreateDerivedVariable}
-                  className="w-full py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 font-bold text-white text-xs transition flex items-center justify-center gap-1.5"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  <span>Add Derived Variable</span>
-                </button>
-              </div>
-
-              {/* Existing Derived Variables */}
-              <div className="space-y-2">
-                <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">
-                  Available Derived Formulas ({derivedVariables.length})
-                </span>
-
-                {derivedVariables.map((d) => (
-                  <div
-                    key={d.id}
-                    className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5 hover:border-purple-500/50 transition"
-                  >
+                  <div className="pt-2 space-y-1.5">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-xs font-bold text-purple-400">
-                        📐 [{d.name}] ({d.unit})
-                      </span>
-                      <div className="flex items-center gap-1">
-                        <button
-                          onClick={() => {
-                            handleSelectDerivedVariable(d.id);
-                            setActiveTab('plotter');
-                          }}
-                          className="px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800 hover:bg-purple-900 text-[10px] font-semibold transition"
-                        >
-                          Select in Plotter
-                        </button>
-                        <button
-                          onClick={() => removeDerivedVariable(d.id)}
-                          className="p-1 text-slate-500 hover:text-red-400 transition"
-                          title="Delete Formula"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
+                      <span className="text-[10px] text-slate-300 font-medium">Formula Expression</span>
+                      <input type="checkbox" checked={useFormula} onChange={(e) => setUseFormula(e.target.checked)} className="accent-purple-500 w-3.5 h-3.5 cursor-pointer" />
                     </div>
-                    <code className="text-xs text-cyan-300 font-mono block bg-slate-950 px-2 py-1 rounded border border-slate-800">
-                      {d.formula}
-                    </code>
-                    {d.description && (
-                      <p className="text-[10px] text-slate-400">{d.description}</p>
+                    {useFormula && (
+                      <div className="space-y-1.5 animate-in fade-in">
+                        <input type="text" value={formulaStr} onChange={(e) => setFormulaStr(e.target.value)} placeholder="Vo / (Vi || 1e-6)" className="w-full px-2 py-1 rounded bg-slate-950 border border-purple-600/50 font-mono text-cyan-300 text-xs outline-none" />
+                      </div>
                     )}
                   </div>
-                ))}
-              </div>
-            </div>
-          )}
+                </div>
 
-          {/* Graph Display Area */}
-          <div className="flex-1 bg-black p-3 sm:p-4 flex flex-col items-center justify-center relative min-h-[350px]">
+                {/* Section 4 */}
+                <div className="space-y-2.5 border-t border-slate-800 pt-3">
+                  <span className="font-bold text-emerald-400 font-mono block text-[11px]">4. Smart Presets</span>
+                  <div className="flex flex-col gap-1.5">
+                    {hasBjt && (
+                      <>
+                        <button onClick={() => applyPreset('bjt_output')} className="text-left px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300 transition">BJT Output Curves (Ic vs Vce)</button>
+                        <button onClick={() => applyPreset('bjt_transfer')} className="text-left px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300 transition">BJT Transfer (Ic vs Vbe)</button>
+                      </>
+                    )}
+                    {hasDiode && (
+                      <button onClick={() => applyPreset('diode_iv')} className="text-left px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300 transition">Diode I-V Curve</button>
+                    )}
+                    {hasMosfet && (
+                      <button onClick={() => applyPreset('mosfet_output')} className="text-left px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300 transition">MOSFET Output Curves (Id vs Vds)</button>
+                    )}
+                    <button onClick={() => applyPreset('gain_frequency')} className="text-left px-2 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-lg text-xs text-slate-300 transition">Generic Frequency Sweep (Bode)</button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'markers' && (
+              <div className="p-3 flex flex-col gap-4 animate-in fade-in">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h3 className="font-bold text-emerald-400 text-xs font-mono">📈 Primary Markers</h3>
+                  </div>
+                  <button onClick={handleAutoTagMarkers} className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] transition shadow-md"><Zap className="w-3 h-3" /><span>Auto-Tag</span></button>
+                </div>
+                
+                <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
+                  <span className="font-bold text-slate-200 block text-[11px]">Mark Component Variable</span>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Target Component</label>
+                    <select value={markerTargetCompId} onChange={(e) => setMarkerTargetCompId(e.target.value)} className="w-full px-2.5 py-1.5 rounded-lg bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none">
+                      <option value="" disabled>Select component to mark...</option>
+                      {Object.values(components).map((c) => (
+                        <option key={c.id} value={c.id}>{c.label || c.id} ({c.kind})</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Variable Kind</label>
+                      <select value={markerKey} onChange={(e) => setMarkerKey(e.target.value)} className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-white font-mono text-xs outline-none">
+                        <option value="voltage">Voltage (V)</option>
+                        <option value="amplitude">AC Amplitude (V)</option>
+                        <option value="frequency">Frequency (Hz)</option>
+                        <option value="v_drop">Voltage Drop (V_R)</option>
+                        <option value="current">Current (I)</option>
+                        <option value="vce">V_CE (BJT)</option>
+                        <option value="vbe">V_BE (BJT)</option>
+                        <option value="ic">I_C (Collector Current)</option>
+                        <option value="vds">V_DS (MOSFET)</option>
+                        <option value="vgs">V_GS (MOSFET)</option>
+                        <option value="id">I_D (Drain Current)</option>
+                        <option value="vout">V_out (OpAmp)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Marker Label</label>
+                      <input type="text" value={markerLabelText} onChange={(e) => setMarkerLabelText(e.target.value)} placeholder="e.g. Vi, Vo" className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-emerald-400 text-xs outline-none" />
+                    </div>
+                  </div>
+                  <div className="flex gap-1.5 flex-wrap">
+                    {['Vi', 'Vo', 'Vcc', 'Vce', 'Ic', 'f', 'Io'].map((sug) => (
+                      <button key={sug} onClick={() => setMarkerLabelText(sug)} className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 font-mono text-[10px]">{sug}</button>
+                    ))}
+                  </div>
+                  <button onClick={handleSaveMarker} className="w-full py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 font-bold text-white text-xs transition">Set Primary Variable Marker</button>
+                </div>
+                
+                <div className="space-y-2">
+                  <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">Active Circuit Markers ({markedComponents.length})</span>
+                  {markedComponents.length === 0 ? (
+                    <div className="p-4 rounded-xl bg-slate-900/50 border border-dashed border-slate-800 text-center text-slate-500 space-y-1">
+                      <Tag className="w-5 h-5 mx-auto text-slate-600" />
+                      <p className="text-xs">No primary markers tagged yet.</p>
+                    </div>
+                  ) : (
+                    markedComponents.map((c) => (
+                      <div key={c.id} className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-between">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">📈 [{c.params.analogMarker?.label}]</span>
+                          <div>
+                            <span className="text-xs text-white font-medium block">{c.label || c.id}</span>
+                            <span className="text-[10px] text-slate-400 font-mono">Variable: {c.params.analogMarker?.variableKey}</span>
+                          </div>
+                        </div>
+                        <button onClick={() => setAnalogMarker(c.id, null)} className="p-1 rounded text-slate-500 hover:text-red-400 transition" title="Remove Marker"><Trash2 className="w-4 h-4" /></button>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+
+            {activeTab === 'formulas' && (
+              <div className="p-3 flex flex-col gap-4 animate-in fade-in">
+                <div>
+                  <h3 className="font-bold text-purple-400 text-xs font-mono">📐 Formulas & Derived Variables</h3>
+                </div>
+                
+                <div className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-2.5">
+                  <span className="font-bold text-slate-200 block text-[11px]">Create Derived Variable</span>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Variable Name</label>
+                      <input type="text" value={newVarName} onChange={(e) => setNewVarName(e.target.value)} placeholder="Gv" className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-purple-400 text-xs outline-none" />
+                    </div>
+                    <div>
+                      <label className="text-[10px] text-slate-400 block mb-1">Unit</label>
+                      <input type="text" value={newVarUnit} onChange={(e) => setNewVarUnit(e.target.value)} placeholder="V/V, dB, W" className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Mathematical Formula</label>
+                    <input type="text" value={newVarFormula} onChange={(e) => setNewVarFormula(e.target.value)} placeholder="Vo / Vi" className="w-full px-2 py-1 rounded bg-slate-950 border border-purple-600/50 font-mono text-cyan-300 text-xs outline-none" />
+                  </div>
+                  <div className="flex gap-1 flex-wrap font-mono text-[10px]">
+                    {['Vo', 'Vi', 'Vcc', 'Vce', 'Ic', 'f', '/', '*', '+', '-', 'log10', 'abs'].map((token) => (
+                      <button key={token} onClick={() => setNewVarFormula((prev) => (prev ? prev + ' ' + token : token))} className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300">{token}</button>
+                    ))}
+                  </div>
+                  <div>
+                    <label className="text-[10px] text-slate-400 block mb-1">Description (Optional)</label>
+                    <input type="text" value={newVarDesc} onChange={(e) => setNewVarDesc(e.target.value)} placeholder="e.g. Small-signal Voltage Gain" className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 font-mono text-white text-xs outline-none" />
+                  </div>
+                  <button onClick={handleCreateDerivedVariable} className="w-full py-1.5 rounded-lg bg-purple-600 hover:bg-purple-500 font-bold text-white text-xs transition flex items-center justify-center gap-1.5"><Plus className="w-3.5 h-3.5" /><span>Add Derived Variable</span></button>
+                </div>
+                
+                <div className="space-y-2">
+                  <span className="text-[10px] font-mono text-slate-400 uppercase tracking-wider block">Available Derived Formulas ({derivedVariables.length})</span>
+                  {derivedVariables.map((d) => (
+                    <div key={d.id} className="p-3 rounded-xl bg-slate-900 border border-slate-800 space-y-1.5 hover:border-purple-500/50 transition">
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono text-xs font-bold text-purple-400">📐 [{d.name}] ({d.unit})</span>
+                        <div className="flex items-center gap-1">
+                          <button onClick={() => { handleSelectDerivedVariable(d.id); setActiveTab('plotter'); }} className="px-2 py-0.5 rounded bg-purple-950 text-purple-300 border border-purple-800 hover:bg-purple-900 text-[10px] font-semibold transition">Select in Plotter</button>
+                          <button onClick={() => removeDerivedVariable(d.id)} className="p-1 text-slate-500 hover:text-red-400 transition" title="Delete Formula"><Trash2 className="w-3.5 h-3.5" /></button>
+                        </div>
+                      </div>
+                      <code className="text-xs text-cyan-300 font-mono block bg-slate-950 px-2 py-1 rounded border border-slate-800">{d.formula}</code>
+                      {d.description && <p className="text-[10px] text-slate-400">{d.description}</p>}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT PANEL (flex-1) */}
+          <div className="flex-1 bg-black flex flex-col relative min-w-[500px]">
             {isSweeping && (
               <div className="absolute inset-0 bg-black/60 backdrop-blur-sm z-20 flex flex-col items-center justify-center gap-3">
                 <Sparkles className="w-8 h-8 text-cyan-400 animate-spin" />
@@ -1291,28 +1066,42 @@ export const CharacteristicCurveModal: React.FC = () => {
                   SOLVING PARAMETER SWEEP: {progress}% ({pointsDone} pts)
                 </span>
                 <div className="w-64 h-2 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className="h-full bg-gradient-to-r from-cyan-500 to-blue-500 transition-all duration-100"
-                    style={{ width: progress + '%' }}
-                  />
+                  <div className="h-full bg-gradient-to-r from-cyan-500 to-blue-500 transition-all duration-100" style={{ width: progress + '%' }} />
                 </div>
               </div>
             )}
 
             {resultSeries.length > 0 ? (
-              <div ref={chartRef} className="w-full h-full min-h-[350px] rounded-xl overflow-hidden" />
+              <>
+                <div className="flex-1 p-4 pb-0 min-h-[350px]">
+                  <div ref={chartRef} className="w-full h-full rounded-xl overflow-hidden" />
+                </div>
+                
+                {statsBar}
+                
+                <div className="bg-slate-950 border-t border-slate-800 p-3">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {resultSeries.map((s, i) => (
+                      <div key={s.id || i} className="flex items-center gap-1.5 px-2 py-1 rounded-lg border border-slate-700 bg-slate-900">
+                        <div className="w-3 h-3 rounded-full" style={{ backgroundColor: s.color }} />
+                        <span className="text-xs font-mono text-slate-300">{s.name}</span>
+                        <button onClick={() => toggleSeriesVisibility(i)} className="text-slate-400 hover:text-white transition" title="Show/Hide">
+                          {visibleSeries[i] ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </>
             ) : (
-              <div className="text-center text-slate-500 space-y-2 p-4">
-                <LineChart className="w-12 h-12 mx-auto text-slate-700" />
-                <p className="font-mono text-xs font-semibold text-slate-400">No curve generated yet.</p>
-                <p className="text-[11px] text-slate-600 max-w-sm">
-                  1. Tag primary variables (<code>Vi</code>, <code>Vo</code>) in the <b>Markers</b> tab. <br/>
-                  2. Define gain or power formulas in the <b>Formulas</b> tab. <br/>
-                  3. Select swept source & click <b>PLOT CURVE</b>.
-                </p>
+              <div className="flex-1 flex flex-col items-center justify-center gap-4 text-slate-400 p-8">
+                <LineChart className="w-12 h-12 opacity-30" />
+                <p className="text-sm font-medium">No curve data yet</p>
+                <p className="text-xs text-center max-w-48">Configure sweep parameters on the left and click PLOT CURVE to start.</p>
               </div>
             )}
           </div>
+
         </div>
       </div>
     </div>

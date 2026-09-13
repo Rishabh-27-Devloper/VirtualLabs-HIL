@@ -79,20 +79,9 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     width: 120,
     height: 85,
   },
-  junction: {
-    kind: 'junction',
-    name: 'Wire Junction (Dot)',
-    category: 'passives',
-    description: 'Electrical junction node connecting intersecting wires together.',
-    defaultParams: {},
-    pins: [
-      { id: 'p', label: '•', kind: 'analog', x: 0.5, y: 0.5 },
-    ],
-    width: 28,
-    height: 28,
-  },
 
   // ─── Sources ──────────────────────────────────────────────
+
   dc_voltage: {
     kind: 'dc_voltage',
     name: 'DC Voltage',
@@ -879,7 +868,54 @@ export function getComponentPins(
     return pins;
   }
 
-  return meta.pins;
+  // ── Custom Components (Black Box ICs) ──
+  if (kind.startsWith('custom_') || params?.customComponentId) {
+    const customId = params?.customComponentId || kind;
+    try {
+      const raw = localStorage.getItem('virtuallab_custom_components');
+      if (raw) {
+        const list = JSON.parse(raw);
+        const def = list.find((c: any) => c.id === customId);
+        if (def && def.pins && def.pins.length > 0) {
+          const leftPins = def.pins.filter((p: any) => p.side === 'left');
+          const rightPins = def.pins.filter((p: any) => p.side === 'right');
+          const topPins = def.pins.filter((p: any) => p.side === 'top');
+          const bottomPins = def.pins.filter((p: any) => p.side === 'bottom');
+
+          return def.pins.map((p: any) => {
+            let x = 0;
+            let y = 0.5;
+            if (p.side === 'left') {
+              const idx = leftPins.findIndex((lp: any) => lp.id === p.id);
+              x = 0;
+              y = (idx + 1) / (leftPins.length + 1);
+            } else if (p.side === 'right') {
+              const idx = rightPins.findIndex((rp: any) => rp.id === p.id);
+              x = 1;
+              y = (idx + 1) / (rightPins.length + 1);
+            } else if (p.side === 'top') {
+              const idx = topPins.findIndex((tp: any) => tp.id === p.id);
+              x = (idx + 1) / (topPins.length + 1);
+              y = 0;
+            } else if (p.side === 'bottom') {
+              const idx = bottomPins.findIndex((bp: any) => bp.id === p.id);
+              x = (idx + 1) / (bottomPins.length + 1);
+              y = 1;
+            }
+            return {
+              id: p.id,
+              label: p.label,
+              kind: p.kind || 'analog',
+              x,
+              y,
+            };
+          });
+        }
+      }
+    } catch {}
+  }
+
+  return meta?.pins || [];
 }
 
 /**
@@ -889,6 +925,30 @@ export function getComponentDimensions(
   kind: ComponentKind,
   params?: ComponentParams,
 ): { width: number; height: number } {
+  if (kind.startsWith('custom_') || params?.customComponentId) {
+    const customId = params?.customComponentId || kind;
+    try {
+      const raw = localStorage.getItem('virtuallab_custom_components');
+      if (raw) {
+        const list = JSON.parse(raw);
+        const def = list.find((c: any) => c.id === customId);
+        if (def && def.pins) {
+          const leftCount = def.pins.filter((p: any) => p.side === 'left').length;
+          const rightCount = def.pins.filter((p: any) => p.side === 'right').length;
+          const topCount = def.pins.filter((p: any) => p.side === 'top').length;
+          const bottomCount = def.pins.filter((p: any) => p.side === 'bottom').length;
+          const maxSide = Math.max(leftCount, rightCount, 2);
+          const maxTb = Math.max(topCount, bottomCount, 2);
+          return {
+            width: Math.max(160, maxTb * 32 + 50),
+            height: Math.max(110, maxSide * 30 + 50),
+          };
+        }
+      }
+    } catch {}
+    return { width: 160, height: 110 };
+  }
+
   const meta = COMPONENT_REGISTRY[kind];
   if (!meta) return { width: 140, height: 80 };
 

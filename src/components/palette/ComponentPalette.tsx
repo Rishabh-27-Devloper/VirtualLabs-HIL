@@ -8,7 +8,7 @@ import { useCircuitStore } from '@/store/circuitStore';
 import type { ComponentKind } from '@/types/circuit';
 import {
   Search, Gauge, Zap, Cpu, Activity, Sliders, Radio,
-  ChevronDown, ChevronRight, Plus, X,
+  ChevronDown, ChevronRight, Plus, X, Box,
 } from 'lucide-react';
 
 export const ComponentPalette: React.FC = () => {
@@ -17,6 +17,8 @@ export const ComponentPalette: React.FC = () => {
   const addComponent = useCircuitStore((s) => s.addComponent);
   const showPalette = useCircuitStore((s) => s.showPalette);
   const setShowPalette = useCircuitStore((s) => s.setShowPalette);
+  const customComponents = useCircuitStore((s) => s.customComponents);
+  const setShowCustomComponentModal = useCircuitStore((s) => s.setShowCustomComponentModal);
   const theme = useCircuitStore((s) => s.theme);
   const isDark = theme === 'dark';
 
@@ -97,6 +99,78 @@ export const ComponentPalette: React.FC = () => {
 
       {/* ── Category Tree ── */}
       <div className="flex-1 overflow-y-auto p-2 space-y-2 custom-scrollbar">
+        {/* ── Custom Components (Black Box ICs) ── */}
+        <div
+          className={`rounded-lg border overflow-hidden transition-colors ${
+            isDark ? 'bg-cyan-950/20 border-cyan-800/60' : 'bg-cyan-50/50 border-cyan-200 shadow-sm'
+          }`}
+        >
+          <button
+            onClick={() => toggleCategory('custom_components')}
+            className={`w-full flex items-center justify-between px-2.5 py-2 text-xs font-semibold transition ${
+              isDark ? 'text-cyan-300 hover:bg-cyan-900/30' : 'text-cyan-900 hover:bg-cyan-100/60'
+            }`}
+          >
+            <div className="flex items-center gap-2">
+              <Box className="w-4 h-4 text-cyan-400" />
+              <span>Custom Components (IC)</span>
+              <span className={`text-[10px] font-mono ${isDark ? 'text-cyan-400' : 'text-cyan-700 font-bold'}`}>
+                ({customComponents.length})
+              </span>
+            </div>
+            {collapsedCategories['custom_components'] ? (
+              <ChevronRight className="w-3.5 h-3.5 text-cyan-400" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5 text-cyan-400" />
+            )}
+          </button>
+
+          {!collapsedCategories['custom_components'] && (
+            <div
+              className={`p-1.5 grid grid-cols-1 gap-1.5 border-t ${
+                isDark ? 'border-cyan-800/40 bg-slate-950/40' : 'border-cyan-200 bg-white'
+              }`}
+            >
+              {customComponents.map((c) => (
+                <div
+                  key={c.id}
+                  draggable
+                  onDragStart={(e) => onDragStart(e, c.id as any)}
+                  onClick={() => addComponent(c.id as any, { x: 300 + Math.random() * 80, y: 200 + Math.random() * 80 })}
+                  className={`group flex items-center justify-between p-2 rounded-md border cursor-grab active:cursor-grabbing transition shadow-sm ${
+                    isDark
+                      ? 'bg-slate-900/80 hover:bg-slate-800 border-cyan-900/40 hover:border-cyan-500/50'
+                      : 'bg-white hover:bg-cyan-50/80 border-cyan-200 hover:border-cyan-600'
+                  }`}
+                >
+                  <div className="flex flex-col min-w-0 pr-2">
+                    <span className={`text-xs font-bold truncate ${isDark ? 'text-cyan-300 group-hover:text-cyan-400' : 'text-cyan-900 group-hover:text-cyan-700'}`}>
+                      {c.name}
+                    </span>
+                    <span className={`text-[10px] truncate ${isDark ? 'text-slate-400' : 'text-slate-600 font-medium'}`}>
+                      {c.pins.length} Pins · {c.description || 'Modular IC'}
+                    </span>
+                  </div>
+                  <button
+                    className={`opacity-0 group-hover:opacity-100 p-1 rounded transition ${isDark ? 'text-slate-400 hover:text-cyan-400' : 'text-slate-600 hover:text-cyan-700 hover:bg-cyan-100'}`}
+                    title="Click to add to canvas"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ))}
+
+              <button
+                onClick={() => setShowCustomComponentModal(true)}
+                className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-md border border-dashed border-cyan-700/60 hover:border-cyan-500 text-cyan-400 hover:text-cyan-300 text-[11px] font-bold transition mt-0.5"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Build Custom IC</span>
+              </button>
+            </div>
+          )}
+        </div>
+
         {categories.map((cat) => {
           const compsInCat = filteredComponents.filter((c) => c.category === cat.id);
           if (compsInCat.length === 0) return null;
