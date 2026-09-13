@@ -73,6 +73,8 @@ export class SimulationDispatcher {
 
   private onStateUpdate: ((state: SimulationState, hilState: HilConnectionState) => void) | null = null;
   private onErrorCallback: ((err: CircuitDiagnosticError) => void) | null = null;
+  private onToastCallback: ((msg: string, type?: 'info' | 'warning' | 'error' | 'success') => void) | null = null;
+  private onPerformanceModeChange: ((enabled: boolean) => void) | null = null;
 
   private lowFpsStreak = 0;
   private heavyComputeStreak = 0;
@@ -82,12 +84,16 @@ export class SimulationDispatcher {
     config: Partial<SimulationConfig> = {},
     onStateUpdate?: (state: SimulationState, hilState: HilConnectionState) => void,
     onErrorCallback?: (err: CircuitDiagnosticError) => void,
+    onToastCallback?: (msg: string, type?: 'info' | 'warning' | 'error' | 'success') => void,
+    onPerformanceModeChange?: (enabled: boolean) => void,
   ) {
     this.netlist = netlist;
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.hasScopeComponents = Object.values(netlist.components).some((c) => c.kind === 'oscilloscope');
     this.onStateUpdate = onStateUpdate ?? null;
     this.onErrorCallback = onErrorCallback ?? null;
+    this.onToastCallback = onToastCallback ?? null;
+    this.onPerformanceModeChange = onPerformanceModeChange ?? null;
     this.state = this._makeInitialState();
     this._buildWireMap();
   }
@@ -410,10 +416,38 @@ export class SimulationDispatcher {
     // ─── Real-Time FPS Drop & Lag Tracker ───
     if (this.lastTimestamp !== null) {
       const frameDeltaMs = (ts - this.lastTimestamp);
-      // Frame took > 85ms (corresponds to < 12 FPS)
-      if (frameDeltaMs > 85) {
+
+      // Extreme unmanageable drop (< 4 FPS, browser thread freeze): display full error dialog
+      if (frameDeltaMs > 280) {
+        this.pause();
+        this.state.status = 'error';
+        logger.error('engine', `Unmanageable load detected: frame took ${Math.round(frameDeltaMs)}ms (< 4 FPS). Simulation stopped.`);
+        this.onErrorCallback?.({
+          title: 'Simulation Stopped (Unmanageable Load & Errors)',
+          message: 'The simulation experienced severe, unmanageable frame lag (< 5 FPS) or thread starvation and was stopped to protect your browser.',
+          details: [
+            'Circuit calculations or visual rendering heavily exceeded the available browser execution budget.',
+            'Verify that high-frequency sources, floating nodes, or short circuits are not causing divergence.',
+            'Performance Mode is recommended to minimize computational sub-steps.',
+          ],
+          severity: 'error',
+        });
+        this._notifyUpdate();
+        return;
+      }
+
+      // Check for FPS < 15 (frame took > 66.7ms)
+      if (frameDeltaMs > 66.7) {
         this.lowFpsStreak++;
-      } else if (frameDeltaMs < 40) {
+        // If FPS < 15 and not yet in Performance Mode: automatically switch to Performance Mode with Toast!
+        if (!this.config.performanceMode && this.lowFpsStreak >= 3) {
+          this.config.performanceMode = true;
+          this.onPerformanceModeChange?.(true);
+          this.onToastCallback?.('⚡ FPS dropped below 15. Automatically switched to Performance Mode.', 'warning');
+          this.lowFpsStreak = 0; // Reset streak so performance mode can stabilize
+          logger.info('engine', 'Switched to Performance Mode automatically due to FPS < 15.');
+        }
+      } else if (frameDeltaMs < 35) {
         this.lowFpsStreak = Math.max(0, this.lowFpsStreak - 1);
       }
     }
@@ -431,9 +465,18 @@ export class SimulationDispatcher {
       // Pass active persistent Sample-and-Hold HIL overrides into every sub-step
       const ok = this._step(subDt, this.activeHILOverrides);
       if (!ok) {
-        // Halt simulation immediately on solver error!
+        // Halt simulation immediately on unmanageable solver divergence error!
         this.pause();
         this.state.status = 'error';
+        this.onErrorCallback?.({
+          title: 'Simulation Halted (Solver Error)',
+          message: 'The circuit solver encountered mathematical divergence or unmanageable numerical errors.',
+          details: [
+            'A singular matrix or non-converging Newton-Raphson loop occurred.',
+            'Check for short-circuited voltage sources or floating pins without ground references.',
+          ],
+          severity: 'error',
+        });
         this._notifyUpdate();
         return; // stop RAF loop!
       }
@@ -446,23 +489,14 @@ export class SimulationDispatcher {
       this.heavyComputeStreak = Math.max(0, this.heavyComputeStreak - 1);
     }
 
-    // ─── Thermal & Overload Auto-Cut (Protects Client Responsiveness) ───
-    if (this.lowFpsStreak >= 12 || this.heavyComputeStreak >= 12) {
+    // ─── Auto-Cut Triggered (If FPS drops persistently): Toast only, NOT full message box! ───
+    if (this.lowFpsStreak >= 10 || this.heavyComputeStreak >= 12) {
       this.pause();
-      this.state.status = 'error';
+      this.state.status = 'paused';
       this.lowFpsStreak = 0;
       this.heavyComputeStreak = 0;
-      logger.error('engine', 'Auto-Cut Triggered: Excessive CPU/GPU overload detected. Simulation automatically stopped to preserve client performance.');
-      this.onErrorCallback?.({
-        title: 'Simulation Auto-Cut (Overload Protection)',
-        message: 'Simulation was halted automatically because excessive CPU load or severe frame drops (< 15 FPS) were detected.',
-        details: [
-          'High graphical fidelity, complex non-linear nodes, or high speed multipliers exceeded the browser frame budget.',
-          'Toggle "⚡ Performance Mode" in the Navbar to reduce sub-steps and disable heavy visual glow passes.',
-          'Lower the simulation speed multiplier or reduce the number of high-frequency signal probes.',
-        ],
-        severity: 'warning',
-      });
+      logger.warn('engine', 'Auto-Cut Triggered: FPS dropped below limit. Simulation paused.');
+      this.onToastCallback?.('⚠️ Simulation Auto-Cut: FPS dropping below limit. Simulation paused to preserve responsiveness.', 'warning');
       this._notifyUpdate();
       return;
     }
@@ -970,8 +1004,10 @@ export function createDispatcher(
   config?: Partial<SimulationConfig>,
   onUpdate?: (state: SimulationState, hilState: HilConnectionState) => void,
   onError?: (err: CircuitDiagnosticError) => void,
+  onToast?: (msg: string, type?: 'info' | 'warning' | 'error' | 'success') => void,
+  onPerformanceModeChange?: (enabled: boolean) => void,
 ): SimulationDispatcher {
   if (_dispatcher) _dispatcher.stop();
-  _dispatcher = new SimulationDispatcher(netlist, config, onUpdate, onError);
+  _dispatcher = new SimulationDispatcher(netlist, config, onUpdate, onError, onToast, onPerformanceModeChange);
   return _dispatcher;
 }

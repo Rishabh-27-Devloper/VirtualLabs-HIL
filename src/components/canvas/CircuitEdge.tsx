@@ -1,4 +1,4 @@
-﻿// ============================================================
+// ============================================================
 // VirtualLab-HIL — Custom Orthogonal Circuit Edge (Wire with Delete Button)
 // ============================================================
 
@@ -118,18 +118,18 @@ export const CircuitEdge: React.FC<EdgeProps> = memo(({
         <path
           d={edgePath}
           fill="none"
-          stroke="#f59e0b"
+          stroke="#eab308"
           strokeWidth={8}
-          strokeOpacity={0.4}
+          strokeOpacity={0.45}
           className="pointer-events-none"
         />
       ) : isRunning && !performanceMode ? (
         <path
           d={edgePath}
           fill="none"
-          stroke={isDark ? '#22d3ee' : '#0284c7'}
+          stroke={isDark ? '#fb923c' : '#ea580c'}
           strokeWidth={7}
-          strokeOpacity={hasCurrent ? 0.3 : 0.15}
+          strokeOpacity={hasCurrent ? 0.35 : 0.18}
           className="pointer-events-none"
         />
       ) : null}
@@ -153,7 +153,11 @@ export const CircuitEdge: React.FC<EdgeProps> = memo(({
         style={{
           ...style,
           stroke: isEdgeSelected
-            ? '#f59e0b'
+            ? '#eab308'
+            : isRunning
+            ? isDark
+              ? '#fb923c'
+              : '#ea580c'
             : isDark
             ? '#38bdf8'
             : '#0284c7',

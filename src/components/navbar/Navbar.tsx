@@ -40,8 +40,6 @@ export const Navbar: React.FC = () => {
   const setShowLogicAnalyzer = useCircuitStore((s) => s.setShowLogicAnalyzer);
   const showHILBridge = useCircuitStore((s) => s.showHILBridge);
   const setShowHILBridge = useCircuitStore((s) => s.setShowHILBridge);
-  const showInspector = useCircuitStore((s) => s.showInspector);
-  const setShowInspector = useCircuitStore((s) => s.setShowInspector);
   const showPalette = useCircuitStore((s) => s.showPalette);
   const setShowPalette = useCircuitStore((s) => s.setShowPalette);
   const showTruthTable = useCircuitStore((s) => s.showTruthTable);
@@ -330,23 +328,6 @@ export const Navbar: React.FC = () => {
                 title={hilState.hardwareConnected ? 'ESP32 Hardware Online' : 'Gateway Connected (ESP32 Offline)'}
               />
             )}
-          </button>
-
-          <button
-            onClick={() => setShowInspector(!showInspector)}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border transition ${
-              showInspector
-                ? isDark
-                  ? 'bg-cyan-950 text-cyan-300 border-cyan-600'
-                  : 'bg-cyan-100 text-cyan-800 border-cyan-400'
-                : isDark
-                ? 'bg-slate-900/60 text-slate-400 border-slate-800 hover:text-slate-200'
-                : 'bg-slate-100 text-slate-600 border-slate-300 hover:text-slate-900'
-            }`}
-            title="Toggle Component Settings & Inspector Panel"
-          >
-            <Sliders className="w-3.5 h-3.5" />
-            <span>Inspector</span>
           </button>
 
           <button

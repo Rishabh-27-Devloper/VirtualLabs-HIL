@@ -132,6 +132,11 @@ export interface CircuitState {
   deleteCustomComponent: (id: string) => void;
   importCustomComponent: (json: string) => void;
   exportCustomComponent: (id: string) => string;
+
+  // Global Toast Notifications
+  toast: { message: string; type: 'info' | 'warning' | 'error' | 'success'; id: number } | null;
+  showToast: (message: string, type?: 'info' | 'warning' | 'error' | 'success', durationMs?: number) => void;
+  hideToast: () => void;
 }
 
 export function computeNetlist(
@@ -388,6 +393,12 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
         },
         (err: CircuitDiagnosticError) => {
           set({ circuitError: err });
+        },
+        (msg: string, type = 'info') => {
+          get().showToast(msg, type);
+        },
+        (perfEnabled: boolean) => {
+          set({ performanceMode: perfEnabled });
         }
       );
       set({ dispatcher });
@@ -1244,5 +1255,18 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
       if (!def) return '';
       return JSON.stringify(def, null, 2);
     },
+
+    // Global Toast Notifications
+    toast: null,
+    showToast: (message: string, type: 'info' | 'warning' | 'error' | 'success' = 'info', durationMs = 3500) => {
+      const id = Date.now();
+      set({ toast: { message, type, id } });
+      setTimeout(() => {
+        if (get().toast?.id === id) {
+          set({ toast: null });
+        }
+      }, durationMs);
+    },
+    hideToast: () => set({ toast: null }),
   };
 });

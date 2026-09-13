@@ -17,6 +17,7 @@ import { SplashScreen } from '@/components/common/SplashScreen';
 import { MobileBottomBar } from '@/components/common/MobileBottomBar';
 import { useCircuitStore } from '@/store/circuitStore';
 import { getBackendHttpUrl } from '@/services/geminiCircuitService';
+import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 
 export function App() {
   const [showSplash, setShowSplash] = useState(true);
@@ -25,6 +26,8 @@ export function App() {
   const theme = useCircuitStore((s) => s.theme);
   const showOscilloscope = useCircuitStore((s) => s.showOscilloscope);
   const showLogicAnalyzer = useCircuitStore((s) => s.showLogicAnalyzer);
+  const toast = useCircuitStore((s) => s.toast);
+  const hideToast = useCircuitStore((s) => s.hideToast);
   const isDark = theme === 'dark';
 
   // Early warm-up ping to Render backend so it wakes up before user triggers HIL or AI features
@@ -61,6 +64,33 @@ export function App() {
     >
       {/* Top Header & Simulation Controls */}
       <Navbar />
+
+      {/* Floating Global Toast Banner */}
+      {toast && (
+        <div
+          className={`fixed top-16 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-xl border shadow-2xl backdrop-blur-md animate-in slide-in-from-top-3 duration-200 text-xs font-semibold select-none max-w-lg ${
+            toast.type === 'error'
+              ? 'bg-rose-950/90 text-rose-200 border-rose-700/80 shadow-rose-950/50'
+              : toast.type === 'warning'
+              ? 'bg-amber-950/90 text-amber-200 border-amber-700/80 shadow-amber-950/50'
+              : toast.type === 'success'
+              ? 'bg-emerald-950/90 text-emerald-200 border-emerald-700/80 shadow-emerald-950/50'
+              : 'bg-cyan-950/90 text-cyan-200 border-cyan-700/80 shadow-cyan-950/50'
+          }`}
+        >
+          {toast.type === 'error' && <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />}
+          {toast.type === 'warning' && <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />}
+          {toast.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />}
+          {toast.type === 'info' && <Info className="w-4 h-4 text-cyan-400 shrink-0" />}
+          <span className="flex-1 leading-snug">{toast.message}</span>
+          <button
+            onClick={hideToast}
+            className="p-1 rounded hover:bg-white/10 transition text-slate-300 hover:text-white shrink-0 ml-1"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
 
       {/* Main Workspace Area */}
       <div className="flex-1 flex overflow-hidden relative">
