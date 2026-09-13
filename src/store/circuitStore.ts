@@ -626,11 +626,16 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
       set((state) => {
         const comp = state.components[id];
         if (!comp) return state;
-
         const newComponents = { ...state.components };
+        const updatedParams = { ...comp.params, ...params };
+        for (const [key, val] of Object.entries(params)) {
+          if (val === undefined) {
+            delete (updatedParams as any)[key];
+          }
+        }
         const updatedComp = {
           ...comp,
-          params: { ...comp.params, ...params },
+          params: updatedParams,
         };
         newComponents[id] = updatedComp;
 

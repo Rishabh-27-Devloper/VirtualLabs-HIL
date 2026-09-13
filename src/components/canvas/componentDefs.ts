@@ -238,7 +238,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'Op-Amp',
     category: 'semiconductors',
     description: 'High-gain differential operational amplifier with rail-to-rail saturation.',
-    defaultParams: { openLoopGain: 100000, vcc: 15, vee: -15, rout: 50 },
+    defaultParams: { openLoopGain: 100000, rout: 50 },
     pins: [
       { id: 'inp', label: 'IN+', kind: 'analog', x: 0, y: 0.3 },
       { id: 'inn', label: 'IN-', kind: 'analog', x: 0, y: 0.7 },

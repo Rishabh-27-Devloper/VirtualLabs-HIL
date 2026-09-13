@@ -665,6 +665,20 @@ export class SimulationDispatcher {
         }
       }
 
+      // Populate internal rail telemetry for opamp when unwired
+      if (comp.kind === 'opamp') {
+        const hasInternalVcc = comp.params.vcc !== undefined && comp.params.vcc !== null;
+        const hasInternalVee = comp.params.vee !== undefined && comp.params.vee !== null;
+        if (hasInternalVcc && !getPinNetId(this.netlist.wires, comp.id, 'vcc')) {
+          nodeVoltages['vcc'] = comp.params.vcc!;
+          nodeRmsVoltages['vcc'] = Math.abs(comp.params.vcc!);
+        }
+        if (hasInternalVee && !getPinNetId(this.netlist.wires, comp.id, 'vee')) {
+          nodeVoltages['vee'] = comp.params.vee!;
+          nodeRmsVoltages['vee'] = Math.abs(comp.params.vee!);
+        }
+      }
+
       // Compute physical branch currents for live badge display & direction sensing
       const branchCurrents: Record<string, number> = {};
       if (comp.kind === 'resistor') {

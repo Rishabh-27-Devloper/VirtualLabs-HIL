@@ -1101,43 +1101,104 @@ export const ComponentInspector: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                  Positive Rail (+Vcc)
-                </label>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="number"
-                    step="1"
-                    value={params.vcc ?? 15}
-                    onChange={(e) => updateComponentParams(comp.id, { vcc: parseFloat(e.target.value) || 5 })}
-                    className={`w-full px-2 py-1 rounded-lg border font-mono text-xs outline-none focus:border-cyan-500 ${
-                      isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
-                    }`}
-                  />
-                  <span className="font-mono text-slate-400">V</span>
-                </div>
-              </div>
+            {/* ── POWER SUPPLY RAILS (INTERNAL VS EXTERNAL) ── */}
+            {(() => {
+              const hasInternalRails = (params.vcc !== undefined && params.vcc !== null) || (params.vee !== undefined && params.vee !== null);
+              return (
+                <div className={`p-3 rounded-xl border space-y-2.5 transition ${
+                  hasInternalRails
+                    ? isDark ? 'bg-cyan-950/25 border-cyan-700/60 shadow-lg shadow-cyan-950/40' : 'bg-cyan-50/80 border-cyan-300 shadow-sm'
+                    : isDark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'
+                }`}>
+                  <div className="flex items-center justify-between">
+                    <span className="font-semibold text-[11px] text-slate-300 flex items-center gap-1.5">
+                      <span className={`w-2 h-2 rounded-full ${hasInternalRails ? 'bg-cyan-400 animate-pulse shadow-[0_0_8px_#22d3ee]' : 'bg-amber-400'}`} />
+                      Power Supply Rails
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (hasInternalRails) {
+                          updateComponentParams(comp.id, { vcc: undefined, vee: undefined });
+                        } else {
+                          updateComponentParams(comp.id, { vcc: 15, vee: -15 });
+                        }
+                      }}
+                      className={`px-2 py-0.5 rounded text-[10px] font-bold border transition ${
+                        hasInternalRails
+                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40 hover:bg-rose-500/30'
+                          : 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/30'
+                      }`}
+                      title={hasInternalRails ? 'Clear internal rails and require external wiring' : 'Set internal virtual rails'}
+                    >
+                      {hasInternalRails ? 'Clear (Use External)' : 'Set Internal Rails (±15V)'}
+                    </button>
+                  </div>
 
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                  Negative Rail (-Vee)
-                </label>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="number"
-                    step="1"
-                    value={params.vee ?? -15}
-                    onChange={(e) => updateComponentParams(comp.id, { vee: parseFloat(e.target.value) || 0 })}
-                    className={`w-full px-2 py-1 rounded-lg border font-mono text-xs outline-none focus:border-cyan-500 ${
-                      isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
-                    }`}
-                  />
-                  <span className="font-mono text-slate-400">V</span>
+                  {hasInternalRails ? (
+                    <div className="space-y-2">
+                      <div className="grid grid-cols-2 gap-2">
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                            Positive Rail (+Vcc)
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              step="1"
+                              value={params.vcc ?? ''}
+                              placeholder="15"
+                              onChange={(e) => {
+                                const val = e.target.value === '' ? undefined : parseFloat(e.target.value);
+                                updateComponentParams(comp.id, { vcc: isNaN(val as number) ? undefined : val });
+                              }}
+                              className={`w-full px-2 py-1 rounded-lg border font-mono text-xs outline-none focus:border-cyan-500 ${
+                                isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
+                              }`}
+                            />
+                            <span className="font-mono text-slate-400 text-xs">V</span>
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-400 mb-1">
+                            Negative Rail (-Vee)
+                          </label>
+                          <div className="flex items-center gap-1">
+                            <input
+                              type="number"
+                              step="1"
+                              value={params.vee ?? ''}
+                              placeholder="-15"
+                              onChange={(e) => {
+                                const val = e.target.value === '' ? undefined : parseFloat(e.target.value);
+                                updateComponentParams(comp.id, { vee: isNaN(val as number) ? undefined : val });
+                              }}
+                              className={`w-full px-2 py-1 rounded-lg border font-mono text-xs outline-none focus:border-cyan-500 ${
+                                isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
+                              }`}
+                            />
+                            <span className="font-mono text-slate-400 text-xs">V</span>
+                          </div>
+                        </div>
+                      </div>
+                      <div className="text-[10px] text-emerald-400 flex items-center gap-1 font-medium leading-tight">
+                        <span>✓ Internal rails active: External V+ and V- terminals do not require wiring.</span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="text-[10px] text-slate-400 space-y-1">
+                      <div className="flex items-center gap-1 text-amber-400 font-semibold">
+                        <span>⚠ External Wires Required</span>
+                      </div>
+                      <p className="leading-tight text-slate-400">
+                        Internal rails are unset. You must wire external power sources (e.g. +15V and -15V) to the V+ and V- terminals on the schematic.
+                      </p>
+                    </div>
+                  )}
                 </div>
-              </div>
-            </div>
+              );
+            })()}
 
             <div>
               <label className="block text-[11px] font-semibold text-slate-400 mb-1">

@@ -661,8 +661,10 @@ export function solveMNA(
 
           const V_pos = vNode(inp);
           const V_neg = vNode(inn);
-          const V_vcc = nvcc > 0 ? vNode(nvcc) : (params.vcc ?? 15.0);
-          const V_vee = nvee > 0 ? vNode(nvee) : (params.vee ?? -15.0);
+          const hasInternalVcc = params.vcc !== undefined && params.vcc !== null;
+          const hasInternalVee = params.vee !== undefined && params.vee !== null;
+          const V_vcc = hasInternalVcc ? params.vcc! : (nvcc > 0 ? vNode(nvcc) : 15.0);
+          const V_vee = hasInternalVee ? params.vee! : (nvee > 0 ? vNode(nvee) : -15.0);
 
           const Aol = params.openLoopGain ?? 100000;
           const Rout = Math.max(params.rout ?? 50, 1);

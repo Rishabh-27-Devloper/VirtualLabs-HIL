@@ -1350,8 +1350,10 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
               const vInP = compSimState.nodeVoltages?.['inp'] ?? 0;
               const vInN = compSimState.nodeVoltages?.['inn'] ?? 0;
               const vOut = compSimState.nodeVoltages?.['out'] ?? 0;
-              const vcc = compSimState.nodeVoltages?.['vcc'] ?? params.vcc ?? 15.0;
-              const vee = compSimState.nodeVoltages?.['vee'] ?? params.vee ?? -15.0;
+              const hasInternalVcc = params.vcc !== undefined && params.vcc !== null;
+              const hasInternalVee = params.vee !== undefined && params.vee !== null;
+              const vcc = hasInternalVcc ? params.vcc! : (compSimState.nodeVoltages?.['vcc'] ?? 15.0);
+              const vee = hasInternalVee ? params.vee! : (compSimState.nodeVoltages?.['vee'] ?? -15.0);
               const deltaVin = vInP - vInN;
               const iOut = compSimState.branchCurrents?.['out'] ?? 0;
 
@@ -1390,7 +1392,7 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                   </div>
                   <div className="flex items-center justify-between text-[8px] text-slate-400">
                     <span>I<sub className="text-[6.5px]">out</sub>: <b className={isDark ? 'text-amber-300 font-bold' : 'text-amber-800 font-extrabold'}>{formatCurrent(iOut)}</b></span>
-                    <span>Rails: <b className={isDark ? 'text-slate-300' : 'text-slate-700 font-semibold'}>{Math.round(vcc)}V / {Math.round(vee)}V</b></span>
+                    <span>Rails: <b className={isDark ? 'text-slate-300' : 'text-slate-700 font-semibold'}>{hasInternalVcc && hasInternalVee ? `Int (±${Math.abs(vcc).toFixed(0)}V)` : `${Math.round(vcc)}V / ${Math.round(vee)}V`}</b></span>
                   </div>
                 </div>
               );
@@ -1914,7 +1916,11 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                 'top-full mt-2 left-1/2 -translate-x-1/2'
               }`}
             >
-              {pin.label}
+              {kind === 'opamp' && pin.id === 'vcc' && params.vcc !== undefined && params.vcc !== null
+                ? `${pin.label} (Int ${params.vcc >= 0 ? '+' : ''}${params.vcc}V)`
+                : kind === 'opamp' && pin.id === 'vee' && params.vee !== undefined && params.vee !== null
+                ? `${pin.label} (Int ${params.vee >= 0 ? '+' : ''}${params.vee}V)`
+                : pin.label}
             </span>
           </div>
         );

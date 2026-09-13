@@ -105,6 +105,16 @@ export function validateCircuitTopology(netlist: Netlist): CircuitDiagnosticErro
 
     // Check each required pin of the analog component
     for (const pin of meta.pins) {
+      // If Op-Amp has internal rails configured in Inspector, external V+ and V- terminals are optional
+      if (comp.kind === 'opamp') {
+        if (pin.id === 'vcc' && comp.params.vcc !== undefined && comp.params.vcc !== null) {
+          continue;
+        }
+        if (pin.id === 'vee' && comp.params.vee !== undefined && comp.params.vee !== null) {
+          continue;
+        }
+      }
+
       const isConnected = netlist.wires.some(
         (w) =>
           (w.sourceComponentId === comp.id && w.sourcePinId === pin.id) ||
