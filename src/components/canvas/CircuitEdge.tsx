@@ -123,15 +123,6 @@ export const CircuitEdge: React.FC<EdgeProps> = memo(({
           strokeOpacity={0.45}
           className="pointer-events-none"
         />
-      ) : isRunning && !performanceMode ? (
-        <path
-          d={edgePath}
-          fill="none"
-          stroke={isDark ? '#fb923c' : '#ea580c'}
-          strokeWidth={7}
-          strokeOpacity={hasCurrent ? 0.35 : 0.18}
-          className="pointer-events-none"
-        />
       ) : null}
 
       <path

@@ -130,7 +130,6 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
   const refPin = gndEdge ? (gndEdge.source === id ? (gndEdge.targetHandle || 'n') : (gndEdge.sourceHandle || 'n')) : null;
 
   const isRunning = useCircuitStore((s) => s.simulationState.status === 'running');
-  const simTime = useCircuitStore((s) => s.simulationState.currentTime);
 
   // Web Audio speaker synthesis hook
   // Finds the connected AC/signal source and reads its frequency + amplitude directly.

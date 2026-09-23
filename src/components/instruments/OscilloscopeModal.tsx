@@ -370,13 +370,14 @@ export const OscilloscopeModal: React.FC = () => {
           ctx.rect(screenX, screenY, screenW, screenH);
           ctx.clip();
 
-          // Step index for Performance Mode downsampling
-          const step = isPerf && points.length > 250 ? Math.max(1, Math.floor(points.length / 250)) : 1;
+          // Pixel-resolution downsampling: stroke only points relevant to viewport density
+          const maxPoints = Math.max(250, Math.floor(screenW * (isPerf ? 0.75 : 1.5)));
+          const step = points.length > maxPoints ? Math.ceil(points.length / maxPoints) : 1;
 
-          // Outer Glow (Omitted in Performance Mode to save GPU fill rate)
-          if (!isPerf) {
+          // Outer Glow (Omitted in Performance Mode or dense point buffers to save GPU fill rate)
+          if (!isPerf && points.length < 800) {
             ctx.strokeStyle = glowColor;
-            ctx.lineWidth = 4;
+            ctx.lineWidth = 3.5;
             ctx.beginPath();
             for (let idx = 0; idx < points.length; idx += step) {
               const p = points[idx];

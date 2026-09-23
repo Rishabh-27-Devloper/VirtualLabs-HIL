@@ -52,6 +52,7 @@ export class SimulationDispatcher {
   private activeHILOverrides: Record<string, number> = {};
   private netRmsAvg: Record<string, number> = {};
   private hasScopeComponents = false;
+  private lastSolution: { x: number[]; nodeIndex: Record<string, number> } | null = null;
 
   private ws: WebSocket | null = null;
   private lastEgressSentTime = 0;
@@ -462,8 +463,9 @@ export class SimulationDispatcher {
 
     const computeStart = performance.now();
     for (let s = 0; s < subSteps; s++) {
+      const isFinal = s === subSteps - 1;
       // Pass active persistent Sample-and-Hold HIL overrides into every sub-step
-      const ok = this._step(subDt, this.activeHILOverrides);
+      const ok = this._step(subDt, this.activeHILOverrides, isFinal);
       if (!ok) {
         // Halt simulation immediately on unmanageable solver divergence error!
         this.pause();
@@ -479,6 +481,14 @@ export class SimulationDispatcher {
         });
         this._notifyUpdate();
         return; // stop RAF loop!
+      }
+
+      // Frame Compute Budget Guard: cap physics execution at 10ms per frame to leave 6.6ms for 60 FPS UI
+      if (!isFinal && (performance.now() - computeStart) > 10) {
+        if (this.lastSolution) {
+          this._updateTelemetrySnapshot(this.lastSolution.x, this.lastSolution.nodeIndex, this.state.currentTime);
+        }
+        break;
       }
     }
     const computeDurationMs = performance.now() - computeStart;
@@ -509,6 +519,9 @@ export class SimulationDispatcher {
         this._sendHILEgress(Math.round(now));
       }
     }
+
+    // Single consolidated notification per animation frame for rock-solid 60 FPS
+    this._notifyUpdate();
 
     this.animFrameId = requestAnimationFrame(this._virtualLoop.bind(this));
   }
@@ -561,7 +574,7 @@ export class SimulationDispatcher {
     });
   }
 
-  private _step(dt: number, hilOverrides: Record<string, number>): boolean {
+  private _step(dt: number, hilOverrides: Record<string, number>, isFinalSubStep = true): boolean {
     const t = this.state.currentTime;
     const config = this.config;
 
@@ -596,6 +609,7 @@ export class SimulationDispatcher {
     const { x, nodeIndex } = mnaSolution;
     this.prevX = x;
     this.prevDt = dt;
+    this.lastSolution = { x, nodeIndex };
 
     // Update inductor companion currents
     for (const comp of Object.values(this.netlist.components)) {
@@ -627,7 +641,25 @@ export class SimulationDispatcher {
       }
     }
 
-    // ─── Calculate Running RMS Node Voltages & Sample Probes ───
+    const shouldRecordProbes = Boolean(this.config.recordProbes && this.state.status === 'running');
+    if (shouldRecordProbes) {
+      this._sampleProbes(x, nodeIndex, t);
+    }
+
+    // Defer heavy component telemetry snapshotting to the final sub-step before UI render
+    if (isFinalSubStep) {
+      this._updateTelemetrySnapshot(x, nodeIndex, t);
+    }
+
+    this.state.currentTime += dt;
+    this.state.stepCount++;
+    return true;
+  }
+
+  private _updateTelemetrySnapshot(x: number[], nodeIndex: Record<string, number>, t: number) {
+    const shouldRecordProbes = Boolean(this.config.recordProbes && this.state.status === 'running');
+
+    // ─── Calculate Running RMS Node Voltages ───
     const netRmsVoltages: Record<string, number> = {};
     for (const [netId] of Object.entries(this.netlist.netNodes)) {
       const idx = nodeIndex[netId];
@@ -639,11 +671,6 @@ export class SimulationDispatcher {
       netRmsVoltages[netId] = Math.sqrt(this.netRmsAvg[netId]);
     }
     this.state.netRmsVoltages = netRmsVoltages;
-
-    const shouldRecordProbes = Boolean(this.config.recordProbes && this.state.status === 'running');
-    if (shouldRecordProbes) {
-      this._sampleProbes(x, nodeIndex, t);
-    }
 
     // Update each component's local simState
     for (const comp of Object.values(this.netlist.components)) {
@@ -873,11 +900,6 @@ export class SimulationDispatcher {
       }
     }
     this.state.componentStates = compStates;
-
-    this.state.currentTime += dt;
-    this.state.stepCount++;
-    this._notifyUpdate();
-    return true;
   }
 
   private _sampleProbes(x: number[], nodeIndex: Record<string, number>, t: number) {

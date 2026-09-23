@@ -344,40 +344,47 @@ export const LogicAnalyzerModal: React.FC = () => {
           return;
         }
 
-        // Draw Step-Waveform Trace with Glow
-        ctx.shadowColor = color;
-        ctx.shadowBlur = 6;
+        // Draw Step-Waveform Trace (sharp, high-performance 2D stroke without software shadowBlur)
         ctx.strokeStyle = color;
-        ctx.lineWidth = 2.2;
+        ctx.lineWidth = 2.0;
         ctx.beginPath();
 
-        let prevX = 0;
-        let prevY = lowY;
+        const minVisibleTime = currentTime - totalTimeSpan;
+        let startIndex = 0;
+        let currentY = lowY;
 
+        // Clip trace to visible viewport time window
         for (let i = 0; i < trace.times.length; i++) {
+          if (trace.times[i] < minVisibleTime) {
+            currentY = trace.values[i] === 1 ? highY : lowY;
+            startIndex = i;
+          } else {
+            break;
+          }
+        }
+
+        ctx.moveTo(0, currentY);
+        let prevY = currentY;
+
+        for (let i = startIndex; i < trace.times.length; i++) {
           const t = trace.times[i];
           const val = trace.values[i];
           const x = w - ((currentTime - t) / totalTimeSpan) * w;
           const y = val === 1 ? highY : lowY;
 
-          if (x >= 0 && x <= w) {
-            if (prevX === 0) {
-              ctx.moveTo(x, y);
-            } else {
-              // Draw step transition
-              ctx.lineTo(x, prevY);
-              ctx.lineTo(x, y);
-            }
-            prevX = x;
+          if (x > w) break;
+
+          if (x >= 0) {
+            ctx.lineTo(x, prevY);
+            ctx.lineTo(x, y);
+            prevY = y;
+          } else {
             prevY = y;
           }
         }
         // Extend to current right edge
         ctx.lineTo(w, prevY);
         ctx.stroke();
-
-        // Reset shadow
-        ctx.shadowBlur = 0;
       });
 
       // 5. Draw Vertical Hover Measurement Cursor

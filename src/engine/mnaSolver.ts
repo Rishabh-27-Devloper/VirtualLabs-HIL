@@ -55,24 +55,79 @@ export function evaluateWaveform(
   return v + offset;
 }
 
-function makeMatrix(size: number): number[][] {
-  return Array.from({ length: size }, () => new Array(size).fill(0));
+// Reusable matrix and vector buffers to eliminate GC allocations in simulation hot loop
+let _matrixBuffer: number[][] = [];
+let _vectorBuffer: number[] = [];
+let _augMatrixBuffer: number[][] = [];
+let _solutionBuffer: number[] = [];
+
+function getReusableMatrix(size: number): number[][] {
+  while (_matrixBuffer.length < size) {
+    _matrixBuffer.push([]);
+  }
+  for (let i = 0; i < size; i++) {
+    let row = _matrixBuffer[i];
+    if (row.length < size) {
+      row = new Array(size);
+      _matrixBuffer[i] = row;
+    }
+    row.fill(0, 0, size);
+  }
+  return _matrixBuffer;
 }
 
-function makeVector(size: number): number[] {
-  return new Array(size).fill(0);
+function getReusableVector(size: number): number[] {
+  if (_vectorBuffer.length < size) {
+    _vectorBuffer = new Array(size);
+  }
+  _vectorBuffer.fill(0, 0, size);
+  return _vectorBuffer;
 }
 
-export function gaussianElimination(A: number[][], z: number[]): number[] | null {
-  const n = A.length;
-  const M = A.map((row, i) => [...row, z[i]]);
+export function gaussianElimination(
+  A: number[][],
+  z: number[],
+  size: number = A.length,
+  outX?: number[],
+): number[] | null {
+  const n = size;
+  if (n === 0) return [];
+
+  // Fast path for 1x1 matrix (trivial scalar solve)
+  if (n === 1) {
+    const diag = A[0][0];
+    if (Math.abs(diag) < 1e-20) return null;
+    const x = outX && outX.length >= 1 ? outX : [0];
+    x[0] = z[0] / diag;
+    return x;
+  }
+
+  // Ensure augmented matrix buffer is sized
+  while (_augMatrixBuffer.length < n) {
+    _augMatrixBuffer.push([]);
+  }
+  for (let i = 0; i < n; i++) {
+    let row = _augMatrixBuffer[i];
+    const targetLen = n + 1;
+    if (row.length < targetLen) {
+      row = new Array(targetLen);
+      _augMatrixBuffer[i] = row;
+    }
+    const aRow = A[i];
+    for (let j = 0; j < n; j++) {
+      row[j] = aRow[j];
+    }
+    row[n] = z[i];
+  }
+  const M = _augMatrixBuffer;
 
   for (let col = 0; col < n; col++) {
     let maxRow = col;
     let maxVal = Math.abs(M[col][col]);
     for (let row = col + 1; row < n; row++) {
-      if (Math.abs(M[row][col]) > maxVal) {
-        maxVal = Math.abs(M[row][col]);
+      const v = Math.abs(M[row][col]);
+      if (v > maxVal) {
+        maxVal = v;
         maxRow = row;
       }
     }
@@ -81,23 +136,32 @@ export function gaussianElimination(A: number[][], z: number[]): number[] | null
       maxVal = 1e-9;
     }
 
-    [M[col], M[maxRow]] = [M[maxRow], M[col]];
+    if (maxRow !== col) {
+      const temp = M[col];
+      M[col] = M[maxRow];
+      M[maxRow] = temp;
+    }
 
+    const diag = M[col][col];
+    const mCol = M[col];
     for (let row = col + 1; row < n; row++) {
-      const factor = M[row][col] / M[col][col];
-      for (let k = col; k <= n; k++) {
-        M[row][k] -= factor * M[col][k];
+      const mRow = M[row];
+      const factor = mRow[col] / diag;
+      mRow[col] = 0;
+      for (let k = col + 1; k <= n; k++) {
+        mRow[k] -= factor * mCol[k];
       }
     }
   }
 
-  const x = new Array(n).fill(0);
+  const x = outX && outX.length >= n ? outX : new Array(n);
   for (let row = n - 1; row >= 0; row--) {
-    x[row] = M[row][n];
+    let sum = M[row][n];
+    const mRow = M[row];
     for (let col = row + 1; col < n; col++) {
-      x[row] -= M[row][col] * x[col];
+      sum -= mRow[col] * x[col];
     }
-    x[row] /= M[row][row];
+    x[row] = sum / mRow[row];
   }
   return x;
 }
@@ -194,19 +258,35 @@ export function solveMNA(
   let x: number[] = prevX ? [...prevX].slice(0, size) : new Array(size).fill(0);
   if (x.length < size) x = [...x, ...new Array(size - x.length).fill(0)];
 
-  const maxIter = config.maxIterations;
-  const tol = config.tolerance;
+  const NON_LINEAR_KINDS = new Set([
+    'diode', 'zener', 'led',
+    'bjt_npn', 'bjt_pnp',
+    'mosfet_n_enh', 'mosfet_p_enh',
+    'mosfet_n_dep', 'mosfet_p_dep',
+    'opamp', 'ic555',
+  ]);
+  const hasNonLinear = compList.some((c) => NON_LINEAR_KINDS.has(c.kind));
+  const maxIter = hasNonLinear ? Math.min(config.maxIterations || 15, 15) : 1;
+  const tol = config.tolerance || 1e-4;
+
+  // Pre-build O(1) pin to node map for the entire step
+  const pinNodeMap = new Map<string, number>();
+  for (let w = 0; w < wires.length; w++) {
+    const wire = wires[w];
+    const nIdx = nodeIndex[wire.netNodeId] ?? 0;
+    pinNodeMap.set(`${wire.sourceComponentId}:${wire.sourcePinId}`, nIdx);
+    pinNodeMap.set(`${wire.targetComponentId}:${wire.targetPinId}`, nIdx);
+  }
 
   for (let iter = 0; iter < maxIter; iter++) {
-    const A = makeMatrix(size);
-    const z = makeVector(size);
+    const A = getReusableMatrix(size);
+    const z = getReusableVector(size);
 
-    for (const comp of compList) {
+    for (let cIdx = 0; cIdx < compList.length; cIdx++) {
+      const comp = compList[cIdx];
       const { kind, params } = comp;
-      const p = (pinId: string) => {
-        const nid = getPinNetId(wires, comp.id, pinId);
-        return nid ? (nodeIndex[nid] ?? 0) : 0;
-      };
+      const compId = comp.id;
+      const p = (pinId: string) => pinNodeMap.get(`${compId}:${pinId}`) ?? 0;
       const vNode = (ni: number) => (ni > 0 ? x[ni - 1] : 0);
       const vPrevNode = (ni: number) => (ni > 0 && prevX && prevX[ni - 1] !== undefined ? prevX[ni - 1] : (ni > 0 ? x[ni - 1] : 0));
 
@@ -789,14 +869,32 @@ export function solveMNA(
       A[i][i] += 1e-9;
     }
 
-    const xNew = gaussianElimination(A, z);
+    if (_solutionBuffer.length < size) {
+      _solutionBuffer = new Array(size);
+    }
+    const xNew = gaussianElimination(A, z, size, _solutionBuffer);
     if (!xNew) {
       return null;
     }
 
-    const converged = xNew.every((val, i) => Math.abs(val - x[i]) < tol);
-    x = xNew;
-    if (converged) break;
+    let maxDelta = 0;
+    for (let i = 0; i < size; i++) {
+      const d = Math.abs(xNew[i] - x[i]);
+      if (d > maxDelta) maxDelta = d;
+    }
+
+    // Adaptive damping after 5 iterations to suppress boundary oscillation
+    if (iter >= 5) {
+      for (let i = 0; i < size; i++) {
+        x[i] = 0.5 * x[i] + 0.5 * xNew[i];
+      }
+    } else {
+      for (let i = 0; i < size; i++) {
+        x[i] = xNew[i];
+      }
+    }
+
+    if (maxDelta < tol) break;
   }
 
   return { x, nodeIndex, vsourceIndex };
