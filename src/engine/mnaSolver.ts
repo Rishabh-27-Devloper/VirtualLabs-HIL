@@ -853,7 +853,7 @@ export function solveMNA(
         V = comp.params.voltage ?? 0;
       } else if (comp.kind === 'ac_voltage' || comp.kind === 'signal_generator') {
         const amplitude = comp.params.amplitude ?? comp.params.voltage ?? 5.0;
-        const frequency = comp.params.frequency ?? 1000.0;
+        const frequency = comp.params.frequency ?? (comp.kind === 'ac_voltage' ? 60.0 : 1000.0);
         const phase = comp.params.phase ?? 0.0;
         const offset = comp.params.offset ?? 0.0;
         const waveform = comp.params.waveform ?? 'sine';

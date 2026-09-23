@@ -539,7 +539,7 @@ export const ComponentInspector: React.FC = () => {
               <WaveformPreviewCanvas
                 waveform={(params.waveform as WaveformType) || 'sine'}
                 amplitude={params.voltage ?? params.amplitude ?? 5.0}
-                frequency={params.frequency ?? 1000}
+                frequency={params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000)}
                 offset={params.offset ?? 0}
                 dutyCycle={params.dutyCycle ?? 50}
                 phase={params.phase ?? 0}
@@ -580,11 +580,14 @@ export const ComponentInspector: React.FC = () => {
               <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400">
                 <span>Frequency</span>
                 <span className="font-mono text-purple-400 font-bold">
-                  {(params.frequency ?? 1000) >= 1000000
-                    ? `${((params.frequency ?? 1000) / 1000000).toFixed(2)} MHz`
-                    : (params.frequency ?? 1000) >= 1000
-                    ? `${((params.frequency ?? 1000) / 1000).toFixed(2)} kHz`
-                    : `${(params.frequency ?? 1000).toFixed(1)} Hz`}
+                  {(() => {
+                    const f = params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000);
+                    return f >= 1000000
+                      ? `${(f / 1000000).toFixed(2)} MHz`
+                      : f >= 1000
+                      ? `${(f / 1000).toFixed(2)} kHz`
+                      : `${f.toFixed(1)} Hz`;
+                  })()}
                 </span>
               </div>
               <div className="flex items-center gap-2">
@@ -592,7 +595,7 @@ export const ComponentInspector: React.FC = () => {
                   type="number"
                   min="0.1"
                   step="1"
-                  value={params.frequency ?? 1000}
+                  value={params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000)}
                   onChange={(e) =>
                     updateComponentParams(comp.id, { frequency: Math.max(0.1, parseFloat(e.target.value) || 1) })
                   }
@@ -603,14 +606,14 @@ export const ComponentInspector: React.FC = () => {
                 <span className="font-mono text-purple-400 font-bold text-xs">Hz</span>
               </div>
               {/* Quick Frequency Multipliers */}
-              <div className="grid grid-cols-5 gap-1 font-mono text-[9px]">
-                {[1, 10, 50, 100, 1000].map((f) => (
+              <div className="grid grid-cols-6 gap-1 font-mono text-[9px]">
+                {[1, 10, 50, 60, 100, 1000].map((f) => (
                   <button
                     key={f}
                     type="button"
                     onClick={() => updateComponentParams(comp.id, { frequency: f })}
                     className={`py-1 rounded border text-center transition ${
-                      params.frequency === f
+                      (params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000)) === f
                         ? 'bg-purple-900/60 text-purple-200 border-purple-500 font-bold'
                         : isDark
                         ? 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'
