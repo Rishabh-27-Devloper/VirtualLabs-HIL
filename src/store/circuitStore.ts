@@ -142,62 +142,93 @@ export interface CircuitState {
 export function computeNetlist(
   components: Record<string, ComponentInstance>,
   edges: Edge[],
+  customComponentDefs?: CustomComponentDefinition[]
 ): Netlist {
   // Expand custom sub-circuits into solver netlist
   let flatComponents = { ...components };
   let flatEdges = [...edges];
 
   try {
-    const raw = localStorage.getItem('virtuallab_custom_components');
-    const customList: CustomComponentDefinition[] = raw ? JSON.parse(raw) : [];
+    let customList = customComponentDefs;
+    if (!customList || customList.length === 0) {
+      const raw = typeof window !== 'undefined' && window.localStorage ? localStorage.getItem('virtuallab_custom_components') : null;
+      customList = raw ? JSON.parse(raw) : [];
+    }
 
-    if (customList.length > 0) {
-      for (const [compId, comp] of Object.entries(components)) {
-        if (comp.kind.startsWith('custom_') || comp.params?.customComponentId) {
-          const customId = comp.params?.customComponentId || comp.kind;
-          const def = customList.find((c) => c.id === customId);
-          if (def && def.internalComponents) {
-            delete flatComponents[compId];
+    if (customList && customList.length > 0) {
+      let hasCustom = true;
+      let depth = 0;
+      // Allow multi-level nested custom IC expansion up to 10 depths
+      while (hasCustom && depth < 10) {
+        depth++;
+        hasCustom = false;
 
-            for (const [intId, intComp] of Object.entries(def.internalComponents)) {
-              const flatId = `${compId}__${intId}`;
-              flatComponents[flatId] = {
-                ...(intComp as any),
-                id: flatId,
-              };
-            }
+        for (const [compId, comp] of Object.entries(flatComponents)) {
+          if (comp.kind.startsWith('custom_') || comp.params?.customComponentId) {
+            const customId = comp.params?.customComponentId || comp.kind;
+            const def = customList.find((c) => c.id === customId);
+            if (def && def.internalComponents) {
+              hasCustom = true;
+              delete flatComponents[compId];
 
-            for (const intEdge of def.internalEdges || []) {
-              flatEdges.push({
-                ...intEdge,
-                id: `${compId}__${intEdge.id}`,
-                source: `${compId}__${intEdge.source}`,
-                target: `${compId}__${intEdge.target}`,
+              // 1. Add internal components with clean simulation state
+              for (const [intId, intComp] of Object.entries(def.internalComponents)) {
+                const flatId = `${compId}__${intId}`;
+                flatComponents[flatId] = {
+                  ...(intComp as any),
+                  id: flatId,
+                  simState: undefined,
+                };
+              }
+
+              // 2. Add internal edges with prefixed node IDs
+              for (const intEdge of def.internalEdges || []) {
+                flatEdges.push({
+                  ...intEdge,
+                  id: `${compId}__${intEdge.id}`,
+                  source: `${compId}__${intEdge.source}`,
+                  target: `${compId}__${intEdge.target}`,
+                });
+              }
+
+              // 3. Rewire external edges connected to this custom component
+              flatEdges = flatEdges.map((e) => {
+                let next = { ...e };
+                if (e.source === compId) {
+                  const pinId = e.sourceHandle;
+                  let mapping = pinId ? def.exposedPinMap?.[pinId] : undefined;
+                  if (!mapping && pinId) {
+                    const matched = def.pins.find((p) => p.id === pinId || p.label === pinId);
+                    if (matched) mapping = def.exposedPinMap?.[matched.id];
+                  }
+                  if (!mapping && def.pins.length > 0) {
+                    mapping = def.exposedPinMap?.[def.pins[0].id];
+                  }
+                  if (mapping) {
+                    const [targetComp, targetPin] = mapping.split(':');
+                    next.source = `${compId}__${targetComp}`;
+                    next.sourceHandle = targetPin;
+                  }
+                }
+                if (e.target === compId) {
+                  const pinId = e.targetHandle;
+                  let mapping = pinId ? def.exposedPinMap?.[pinId] : undefined;
+                  if (!mapping && pinId) {
+                    const matched = def.pins.find((p) => p.id === pinId || p.label === pinId);
+                    if (matched) mapping = def.exposedPinMap?.[matched.id];
+                  }
+                  if (!mapping && def.pins.length > 0) {
+                    mapping = def.exposedPinMap?.[def.pins[def.pins.length - 1].id];
+                  }
+                  if (mapping) {
+                    const [targetComp, targetPin] = mapping.split(':');
+                    next.target = `${compId}__${targetComp}`;
+                    next.targetHandle = targetPin;
+                  }
+                }
+                return next;
               });
             }
-
-            flatEdges = flatEdges.map((e) => {
-              let next = { ...e };
-              if (e.source === compId) {
-                const pinId = e.sourceHandle || 'in';
-                const mapping = def.exposedPinMap?.[pinId];
-                if (mapping) {
-                  const [targetComp, targetPin] = mapping.split(':');
-                  next.source = `${compId}__${targetComp}`;
-                  next.sourceHandle = targetPin;
-                }
-              }
-              if (e.target === compId) {
-                const pinId = e.targetHandle || 'out';
-                const mapping = def.exposedPinMap?.[pinId];
-                if (mapping) {
-                  const [targetComp, targetPin] = mapping.split(':');
-                  next.target = `${compId}__${targetComp}`;
-                  next.targetHandle = targetPin;
-                }
-              }
-              return next;
-            });
           }
         }
       }
@@ -376,8 +407,8 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
   };
 
   const syncNetlistWithDispatcher = () => {
-    const { components, edges, simulationState, performanceMode, showOscilloscope, showLogicAnalyzer } = get();
-    const netlist = computeNetlist(components, edges);
+    const { components, edges, simulationState, performanceMode, showOscilloscope, showLogicAnalyzer, customComponents } = get();
+    const netlist = computeNetlist(components, edges, customComponents);
     if (!dispatcher) {
       dispatcher = createDispatcher(
         netlist,
@@ -793,8 +824,8 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
     },
 
     startSimulation: () => {
-      const { components, edges } = get();
-      const netlist = computeNetlist(components, edges);
+      const { components, edges, customComponents } = get();
+      const netlist = computeNetlist(components, edges, customComponents);
       const ercError = validateCircuitTopology(netlist);
       if (ercError) {
         set({ circuitError: ercError, simulationState: { ...get().simulationState, status: 'error' } });

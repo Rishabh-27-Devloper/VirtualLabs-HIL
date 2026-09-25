@@ -894,7 +894,7 @@ export class SimulationDispatcher {
           const v = evaluateWaveform(
             comp.params.waveform ?? 'sine',
             comp.params.amplitude ?? comp.params.voltage ?? 5,
-            comp.params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000),
+            comp.params.frequency ?? 60,
             comp.params.phase ?? 0,
             comp.params.offset ?? 0,
             t,
@@ -926,6 +926,41 @@ export class SimulationDispatcher {
         };
       }
     }
+
+    // Synthesize parent Custom IC states for live canvas node telemetry
+    for (const [compId, state] of Object.entries(compStates)) {
+      const splitIdx = compId.indexOf('__');
+      if (splitIdx > 0) {
+        const parentId = compId.substring(0, splitIdx);
+        if (!compStates[parentId]) {
+          compStates[parentId] = {
+            nodeVoltages: {},
+            nodeRmsVoltages: {},
+            branchCurrents: {},
+            logicState: {},
+          };
+        }
+        const parentState = compStates[parentId];
+        if (!parentState.nodeVoltages) parentState.nodeVoltages = {};
+        if (!parentState.nodeRmsVoltages) parentState.nodeRmsVoltages = {};
+        if (!parentState.logicState) parentState.logicState = {};
+
+        const internalId = compId.substring(splitIdx + 2);
+        for (const [pin, v] of Object.entries(state.nodeVoltages || {})) {
+          parentState.nodeVoltages[pin] = v;
+          parentState.nodeVoltages[`${internalId}:${pin}`] = v;
+        }
+        for (const [pin, v] of Object.entries(state.nodeRmsVoltages || {})) {
+          parentState.nodeRmsVoltages[pin] = v;
+          parentState.nodeRmsVoltages[`${internalId}:${pin}`] = v;
+        }
+        for (const [pin, l] of Object.entries(state.logicState || {})) {
+          parentState.logicState[pin] = l;
+          parentState.logicState[`${internalId}:${pin}`] = l;
+        }
+      }
+    }
+
     this.state.componentStates = compStates;
   }
 

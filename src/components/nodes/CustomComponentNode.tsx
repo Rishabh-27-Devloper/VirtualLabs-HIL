@@ -10,6 +10,7 @@ import {
   PIN_COLOR_MAP,
   getComponentPins,
   getComponentDimensions,
+  convertCustomPinsToPinDefs,
 } from '@/components/canvas/componentDefs';
 import type { ComponentKind, ComponentParams, PinDefinition } from '@/types/circuit';
 import {
@@ -156,7 +157,7 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
     if (sourceComp) {
       const sk = sourceComp.kind;
       if (sk === 'ac_voltage' || sk === 'signal_generator') {
-        frequency = sourceComp.params.frequency ?? (sk === 'ac_voltage' ? 60 : 1000);
+        frequency = sourceComp.params.frequency ?? 60;
         amplitude = sourceComp.params.amplitude ?? (sourceComp.params.voltage ?? 5);
       } else if (sk === 'dc_voltage') {
         // DC drives a speaker with a click (DC offset), not really useful but allow it
@@ -925,7 +926,9 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
     );
   };
 
-  const compPins = getComponentPins(kind, params);
+  const compPins = isCustom && customDef?.pins
+    ? convertCustomPinsToPinDefs(customDef.pins)
+    : getComponentPins(kind, params);
   const compDims = getComponentDimensions(kind, params);
 
 
@@ -1848,7 +1851,7 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                   className={`w-14 px-1 py-0.5 border rounded text-center text-[10px] outline-none focus:border-yellow-500 font-bold ${
                     isDark ? 'bg-slate-950 border-slate-755 text-white' : 'bg-slate-100 border-2 border-slate-300 text-slate-900'
                   }`}
-                  value={params.frequency ?? (kind === 'ac_voltage' ? 60 : 1000)}
+                  value={params.frequency ?? 60}
                   onChange={(e) => updateComponentParams(id, { frequency: Math.max(0.1, parseFloat(e.target.value) || 1) })}
                 />
                 <span>Hz</span>
@@ -1954,6 +1957,41 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
         const rotPin = getRotatedPin(pin, rotation);
         const colorInfo = PIN_COLOR_MAP[pin.kind] || PIN_COLOR_MAP.analog;
 
+        // Digital device unconnected input pin default value toggle
+        const isDigital =
+          meta?.category === 'digital' ||
+          kind.startsWith('gate_') ||
+          kind.startsWith('mux_') ||
+          kind.startsWith('demux_') ||
+          kind.startsWith('encoder_') ||
+          kind.startsWith('decoder_') ||
+          kind.startsWith('latch_') ||
+          kind.startsWith('ff_') ||
+          kind === 'counter_4bit' ||
+          kind === 'clock_source' ||
+          kind === 'digital_input' ||
+          kind === 'digital_output' ||
+          (isCustom && customDef?.pins?.some((p) => p.kind === 'digital_in' || p.kind === 'digital_out'));
+
+        const isInputPin =
+          pin.kind === 'digital_in' ||
+          (isDigital &&
+            pin.kind !== 'digital_out' &&
+            pin.id !== 'out' &&
+            pin.id !== 'y' &&
+            !pin.id.startsWith('y') &&
+            pin.id !== 'display');
+
+        const isPinConnected = edges.some(
+          (e) =>
+            (e.source === id && (e.sourceHandle === pin.id || (!e.sourceHandle && pin.id === 'out'))) ||
+            (e.target === id && (e.targetHandle === pin.id || (!e.targetHandle && pin.id === 'in')))
+        );
+
+        const lowerPinId = pin.id.toLowerCase();
+        const currentPinDefault =
+          params.pinDefaults?.[pin.id] ?? (lowerPinId === 'en' || lowerPinId === 'enable' ? 1 : 0);
+
         return (
           <div
             key={pin.id}
@@ -1988,19 +2026,48 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                 backgroundColor: colorInfo.badgeBg,
                 color: colorInfo.badgeText,
                 borderColor: '#ffffff50',
+                pointerEvents: isDigital && isInputPin && !isPinConnected ? 'all' : 'none',
               }}
-              className={`absolute text-[10px] font-mono font-black select-none pointer-events-none whitespace-nowrap px-1.5 py-0.5 rounded-md border shadow-lg ${
+              className={`absolute text-[10px] font-mono font-black select-none whitespace-nowrap px-1.5 py-0.5 rounded-md border shadow-lg flex items-center gap-1 ${
                 rotPin.x === 1 ? 'left-full ml-2 top-1/2 -translate-y-1/2' :
                 rotPin.x === 0 ? 'right-full mr-2 top-1/2 -translate-y-1/2' :
                 rotPin.y === 0 ? 'bottom-full mb-2 left-1/2 -translate-x-1/2' :
                 'top-full mt-2 left-1/2 -translate-x-1/2'
               }`}
             >
-              {kind === 'opamp' && pin.id === 'vcc' && params.vcc !== undefined && params.vcc !== null
-                ? `${pin.label} (Int ${params.vcc >= 0 ? '+' : ''}${params.vcc}V)`
-                : kind === 'opamp' && pin.id === 'vee' && params.vee !== undefined && params.vee !== null
-                ? `${pin.label} (Int ${params.vee >= 0 ? '+' : ''}${params.vee}V)`
-                : pin.label}
+              <span>
+                {kind === 'opamp' && pin.id === 'vcc' && params.vcc !== undefined && params.vcc !== null
+                  ? `${pin.label} (Int ${params.vcc >= 0 ? '+' : ''}${params.vcc}V)`
+                  : kind === 'opamp' && pin.id === 'vee' && params.vee !== undefined && params.vee !== null
+                  ? `${pin.label} (Int ${params.vee >= 0 ? '+' : ''}${params.vee}V)`
+                  : pin.label}
+              </span>
+
+              {/* Unconnected Digital Pin Default Value Push Button */}
+              {isDigital && isInputPin && !isPinConnected && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const nextVal = currentPinDefault === 1 ? 0 : 1;
+                    updateComponentParams(id, {
+                      pinDefaults: {
+                        ...(params.pinDefaults || {}),
+                        [pin.id]: nextVal,
+                      },
+                    });
+                  }}
+                  title={`Default: ${currentPinDefault} (Click to toggle 0/1. Automatically hides when wire is connected)`}
+                  style={{ pointerEvents: 'all' }}
+                  className={`ml-0.5 px-1 py-0.2 rounded text-[9px] font-mono font-black border shadow-md transition-all active:scale-90 cursor-pointer ${
+                    currentPinDefault === 1
+                      ? 'bg-emerald-500 hover:bg-emerald-400 text-white border-emerald-300 ring-1 ring-emerald-300'
+                      : 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-600'
+                  }`}
+                >
+                  {currentPinDefault}
+                </button>
+              )}
             </span>
           </div>
         );

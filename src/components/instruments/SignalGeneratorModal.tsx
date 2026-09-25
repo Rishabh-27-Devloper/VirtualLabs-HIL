@@ -20,7 +20,7 @@ export const SignalGeneratorModal: React.FC = () => {
   );
 
   const [waveform, setWaveform] = useState<WaveformType>(activeGen?.params.waveform || 'sine');
-  const [freq, setFreq] = useState<number>(activeGen?.params.frequency || (activeGen?.kind === 'ac_voltage' ? 60 : 1000));
+  const [freq, setFreq] = useState<number>(activeGen?.params.frequency || 60);
   const [amp, setAmp] = useState<number>(activeGen?.params.voltage || activeGen?.params.amplitude || 5);
   const [offset, setOffset] = useState<number>(activeGen?.params.offset || 0);
   const [duty, setDuty] = useState<number>(activeGen?.params.dutyCycle || 0.5);

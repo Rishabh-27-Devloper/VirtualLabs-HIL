@@ -2,7 +2,7 @@
 // VirtualLab-HIL — Component Metadata & Schematics Definitions
 // ============================================================
 
-import type { ComponentKind, PinDefinition, ComponentParams, PinKind } from '@/types/circuit';
+import type { ComponentKind, PinDefinition, ComponentParams, PinKind, CustomComponentPin } from '@/types/circuit';
 
 export interface ComponentMetadata {
   kind: ComponentKind;
@@ -851,7 +851,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'Function Generator',
     category: 'instruments',
     description: 'Synthesizes Sine, Cosine, Square, Triangle, Sawtooth, Pulse waveforms.',
-    defaultParams: { waveform: 'sine', amplitude: 5, frequency: 1000, offset: 0, dutyCycle: 0.5 },
+    defaultParams: { waveform: 'sine', amplitude: 5, frequency: 60, offset: 0, dutyCycle: 0.5 },
     pins: [
       { id: 'out', label: 'OUT', kind: 'analog', x: 1, y: 0.3 },
       { id: 'gnd', label: 'GND', kind: 'ground', x: 1, y: 0.7 },
@@ -1003,6 +1003,61 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
 };
 
 /**
+ * Converts custom component pins (with sides) to normalized 0..1 x, y pin definitions.
+ */
+export function convertCustomPinsToPinDefs(pins: CustomComponentPin[]): PinDefinition[] {
+  if (!pins || !Array.isArray(pins)) return [];
+  const leftPins = pins.filter((p) => p.side === 'left');
+  const rightPins = pins.filter((p) => p.side === 'right');
+  const topPins = pins.filter((p) => p.side === 'top');
+  const bottomPins = pins.filter((p) => p.side === 'bottom');
+
+  const result: PinDefinition[] = [];
+
+  leftPins.forEach((p, i) => {
+    result.push({
+      id: p.id,
+      label: p.label || p.id,
+      kind: p.kind || 'analog',
+      x: 0,
+      y: (i + 1) / (leftPins.length + 1),
+    });
+  });
+
+  rightPins.forEach((p, i) => {
+    result.push({
+      id: p.id,
+      label: p.label || p.id,
+      kind: p.kind || 'analog',
+      x: 1,
+      y: (i + 1) / (rightPins.length + 1),
+    });
+  });
+
+  topPins.forEach((p, i) => {
+    result.push({
+      id: p.id,
+      label: p.label || p.id,
+      kind: p.kind || 'analog',
+      x: (i + 1) / (topPins.length + 1),
+      y: 0,
+    });
+  });
+
+  bottomPins.forEach((p, i) => {
+    result.push({
+      id: p.id,
+      label: p.label || p.id,
+      kind: p.kind || 'analog',
+      x: (i + 1) / (bottomPins.length + 1),
+      y: 1,
+    });
+  });
+
+  return result;
+}
+
+/**
  * Returns dynamic pin definitions for a component instance,
  * taking into account custom configurations like logic gate inputCount.
  */
@@ -1010,6 +1065,22 @@ export function getComponentPins(
   kind: ComponentKind,
   params?: ComponentParams,
 ): PinDefinition[] {
+  // Support custom user-defined components (Black Box ICs)
+  if (kind.startsWith('custom_') || params?.customComponentId) {
+    const customId = params?.customComponentId || kind;
+    try {
+      const raw = typeof window !== 'undefined' && window.localStorage ? localStorage.getItem('virtuallab_custom_components') : null;
+      if (raw) {
+        const list = JSON.parse(raw);
+        const def = list.find((c: any) => c.id === customId);
+        if (def && def.pins && Array.isArray(def.pins)) {
+          return convertCustomPinsToPinDefs(def.pins);
+        }
+      }
+    } catch {}
+    return [];
+  }
+
   const meta = COMPONENT_REGISTRY[kind];
   if (!meta) return [];
 

@@ -9,7 +9,7 @@ import type { WaveformType } from '@/types/circuit';
 import { evaluateWaveform } from '@/engine/mnaSolver';
 import {
   Sliders, Trash2, X, Activity, Zap, Cpu, Radio, Gauge,
-  Layers, Check,
+  Layers, Check, Box,
 } from 'lucide-react';
 import { logger } from '@/utils/logger';
 
@@ -120,6 +120,8 @@ export const ComponentInspector: React.FC = () => {
   const setPerformanceMode = useCircuitStore((s) => s.setPerformanceMode);
   const setSpeedMultiplier = useCircuitStore((s) => s.setSpeedMultiplier);
   const setAnalogMarker = useCircuitStore((s) => s.setAnalogMarker);
+  const customComponents = useCircuitStore((s) => s.customComponents);
+  const setShowCustomComponentModal = useCircuitStore((s) => s.setShowCustomComponentModal);
   const theme = useCircuitStore((s) => s.theme);
   const isDark = theme === 'dark';
 
@@ -271,8 +273,12 @@ export const ComponentInspector: React.FC = () => {
     );
   }
 
+  const isCustom = comp.kind.startsWith('custom_') || !!comp.params.customComponentId;
+  const customDef = isCustom ? customComponents.find((c) => c.id === (comp.params.customComponentId || comp.kind)) : null;
   const meta = COMPONENT_REGISTRY[comp.kind] || COMPONENT_REGISTRY.resistor;
   const params = comp.params;
+  const compLabel = customDef ? customDef.name : comp.label;
+  const compDescription = customDef ? (customDef.description || 'Modular Custom IC Sub-circuit') : meta.description;
 
   return (
     <>
@@ -296,9 +302,9 @@ export const ComponentInspector: React.FC = () => {
         }`}
       >
         <div className="flex items-center gap-2 truncate">
-          <Sliders className="w-4 h-4 text-cyan-500" />
+          {isCustom ? <Box className="w-4 h-4 text-cyan-400" /> : <Sliders className="w-4 h-4 text-cyan-500" />}
           <div className="truncate">
-            <h2 className="text-xs font-bold uppercase tracking-wider">{comp.label}</h2>
+            <h2 className="text-xs font-bold uppercase tracking-wider">{compLabel}</h2>
             <p className="text-[10px] text-slate-500 font-mono">ID: {comp.id}</p>
           </div>
         </div>
@@ -330,8 +336,74 @@ export const ComponentInspector: React.FC = () => {
             isDark ? 'bg-slate-900/60 border-slate-800 text-slate-400' : 'bg-slate-100/80 border-slate-200 text-slate-600'
           }`}
         >
-          {meta.description}
+          {compDescription}
         </div>
+
+        {/* ── CUSTOM COMPONENT (BLACK BOX IC) ── */}
+        {isCustom && customDef && (
+          <div className="space-y-4">
+            <div className={`p-3 rounded-xl border flex items-center gap-3 ${isDark ? 'bg-cyan-950/20 border-cyan-800/40' : 'bg-cyan-50 border-cyan-200'}`}>
+              <div className="w-10 h-10 rounded-lg bg-cyan-600/20 border border-cyan-500/40 flex items-center justify-center text-cyan-400">
+                <Box className="w-5 h-5" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <h3 className="font-bold text-sm text-cyan-400 truncate">{customDef.name}</h3>
+                <p className="text-[10px] text-slate-400">{customDef.description || 'Modular IC Block'}</p>
+                <div className="flex items-center gap-2 mt-1">
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300">
+                    {customDef.pins.length} Exposed Pins
+                  </span>
+                  <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-purple-500/20 text-purple-300">
+                    {Object.keys(customDef.internalComponents || {}).length} Internal Gates
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Exposed Pinout & Live Telemetry */}
+            <div className="space-y-2">
+              <span className="text-[11px] font-semibold text-slate-400 block">Exposed Pinout & Live State</span>
+              <div className="space-y-1">
+                {customDef.pins.map((pin) => {
+                  const mapping = customDef.exposedPinMap?.[pin.id];
+                  const state = comp.simState;
+                  const v = state?.nodeVoltages?.[pin.id] ?? (mapping ? state?.nodeVoltages?.[mapping] : undefined);
+                  const l = state?.logicState?.[pin.id] ?? (mapping ? state?.logicState?.[mapping] : undefined);
+                  return (
+                    <div key={pin.id} className={`flex items-center justify-between p-2 rounded-lg border text-[11px] ${isDark ? 'bg-slate-900/60 border-slate-800' : 'bg-slate-50 border-slate-200'}`}>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono font-bold text-cyan-400">{pin.label || pin.id}</span>
+                        <span className="text-[9px] text-slate-500 font-mono">[{pin.side}]</span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {mapping && (
+                          <span className="text-[9px] text-slate-400 font-mono">→ {mapping}</span>
+                        )}
+                        {v !== undefined && (
+                          <span className="font-mono text-cyan-300 font-bold text-[10px]">{v.toFixed(2)}V</span>
+                        )}
+                        {l !== undefined && (
+                          <span className={`px-1 rounded text-[9px] font-mono font-bold ${l === 1 ? 'bg-emerald-500/20 text-emerald-400' : 'bg-slate-700 text-slate-300'}`}>
+                            {l}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Edit in Builder Button */}
+            <button
+              onClick={() => setShowCustomComponentModal(true)}
+              className="w-full py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white font-semibold text-xs flex items-center justify-center gap-2 shadow-lg transition"
+            >
+              <Sliders className="w-3.5 h-3.5" />
+              Configure IC in Builder
+            </button>
+          </div>
+        )}
 
         {/* ── RESISTOR ── */}
         {comp.kind === 'resistor' && (
@@ -618,7 +690,7 @@ export const ComponentInspector: React.FC = () => {
               <WaveformPreviewCanvas
                 waveform={(params.waveform as WaveformType) || 'sine'}
                 amplitude={params.voltage ?? params.amplitude ?? 5.0}
-                frequency={params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000)}
+                frequency={params.frequency ?? 60}
                 offset={params.offset ?? 0}
                 dutyCycle={params.dutyCycle ?? 50}
                 phase={params.phase ?? 0}
@@ -660,7 +732,7 @@ export const ComponentInspector: React.FC = () => {
                 <span>Frequency</span>
                 <span className="font-mono text-purple-400 font-bold">
                   {(() => {
-                    const f = params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000);
+                    const f = params.frequency ?? 60;
                     return f >= 1000000
                       ? `${(f / 1000000).toFixed(2)} MHz`
                       : f >= 1000
@@ -674,7 +746,7 @@ export const ComponentInspector: React.FC = () => {
                   type="number"
                   min="0.1"
                   step="1"
-                  value={params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000)}
+                  value={params.frequency ?? 60}
                   onChange={(e) =>
                     updateComponentParams(comp.id, { frequency: Math.max(0.1, parseFloat(e.target.value) || 1) })
                   }
@@ -692,7 +764,7 @@ export const ComponentInspector: React.FC = () => {
                     type="button"
                     onClick={() => updateComponentParams(comp.id, { frequency: f })}
                     className={`py-1 rounded border text-center transition ${
-                      (params.frequency ?? (comp.kind === 'ac_voltage' ? 60 : 1000)) === f
+                      (params.frequency ?? 60) === f
                         ? 'bg-purple-900/60 text-purple-200 border-purple-500 font-bold'
                         : isDark
                         ? 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'

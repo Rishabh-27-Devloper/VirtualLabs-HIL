@@ -77,7 +77,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           id: 'ac_voltage_1',
           kind: 'ac_voltage',
           label: 'AC Voltage Source',
-          params: { voltage: 0.05, frequency: 1000, waveform: 'sine', phase: 0, offset: 0, amplitude: 0.05, dutyCycle: 0.5 },
+          params: { voltage: 0.05, frequency: 60, waveform: 'sine', phase: 0, offset: 0, amplitude: 0.05, dutyCycle: 0.5 },
         },
         capacitor_cout: {
           id: 'capacitor_cout',
@@ -119,7 +119,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         { id: 'ammeter_ic', type: 'customComponent', position: { x: 600, y: 120 }, data: { componentId: 'ammeter_ic', kind: 'ammeter', label: 'DC Ammeter (Ic)', params: { rotation: 90 } } },
         { id: 'ammeter_ib', type: 'customComponent', position: { x: 150, y: 180 }, data: { componentId: 'ammeter_ib', kind: 'ammeter', label: 'DC Ammeter (Ib)', params: {} } },
         { id: 'resistor_rb', type: 'customComponent', position: { x: -90, y: 240 }, data: { componentId: 'resistor_rb', kind: 'resistor', label: 'Resistor (RB)', params: { resistance: 180000 } } },
-        { id: 'ac_voltage_1', type: 'customComponent', position: { x: -645, y: 405 }, data: { componentId: 'ac_voltage_1', kind: 'ac_voltage', label: 'AC Voltage Source', params: { voltage: 0.05, frequency: 1000 } } },
+        { id: 'ac_voltage_1', type: 'customComponent', position: { x: -645, y: 405 }, data: { componentId: 'ac_voltage_1', kind: 'ac_voltage', label: 'AC Voltage Source', params: { voltage: 0.05, frequency: 60 } } },
         { id: 'capacitor_cout', type: 'customComponent', position: { x: 675, y: 285 }, data: { componentId: 'capacitor_cout', kind: 'capacitor', label: 'Capacitor (Cout)', params: { capacitance: 10e-6 } } },
         { id: 'resistor_rl', type: 'customComponent', position: { x: 795, y: 435 }, data: { componentId: 'resistor_rl', kind: 'resistor', label: 'Resistor (RL)', params: { resistance: 10000, rotation: 90 } } },
         { id: 'capacitor_cin', type: 'customComponent', position: { x: -390, y: 195 }, data: { componentId: 'capacitor_cin', kind: 'capacitor', label: 'Capacitor (Cin)', params: { capacitance: 10e-6 } } },

@@ -133,6 +133,8 @@ export interface ComponentParams {
   };
   // Custom Component ID reference
   customComponentId?: string;
+  // Default logic states for unconnected digital pins (0 or 1)
+  pinDefaults?: Record<string, 0 | 1>;
 }
 
 export interface CurvePoint {

@@ -113,16 +113,56 @@ export function solveDigitalComponent(
   risingEdge = false,
 ): Record<string, LogicLevel> {
   const { kind, id } = comp;
+
+  // Resolve defaults for unconnected or hi-Z pins (from comp.params.pinDefaults or smart standards)
+  const pinDefaults = comp.params.pinDefaults || {};
+  const getPinVal = (pinName: string): LogicLevel => {
+    // 1. Direct wire input
+    if (inputs[pinName] !== undefined && inputs[pinName] !== 'Z') {
+      return inputs[pinName];
+    }
+    // 2. Case-insensitive lookup in wire inputs
+    const lower = pinName.toLowerCase();
+    for (const [k, v] of Object.entries(inputs)) {
+      if (k.toLowerCase() === lower && v !== undefined && v !== 'Z') {
+        return v;
+      }
+    }
+    // 3. User-configured pinDefault on this component
+    if (pinDefaults[pinName] !== undefined) {
+      return pinDefaults[pinName] as LogicLevel;
+    }
+    for (const [k, v] of Object.entries(pinDefaults)) {
+      if (k.toLowerCase() === lower) {
+        return v as LogicLevel;
+      }
+    }
+    // 4. Intelligent standard defaults:
+    // Enable pins (EN, en, enable) default to 1 (active-high enabled)
+    if (lower === 'en' || lower === 'enable') {
+      return 1;
+    }
+    return 0;
+  };
+
+  const resolvedInputs = new Proxy(inputs, {
+    get(target, prop: string) {
+      if (typeof prop !== 'string') return Reflect.get(target, prop);
+      return getPinVal(prop);
+    },
+  });
+
   const letters = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
   const inputCount = Math.max(2, Math.min(8, comp.params.inputCount ?? 2));
   const activeInputs: LogicLevel[] = [];
   for (let i = 0; i < inputCount; i++) {
     const key = letters[i];
-    activeInputs.push(inputs[key] ?? inputs[`in${i}`] ?? 0);
+    activeInputs.push(resolvedInputs[key] ?? resolvedInputs[`in${i}`] ?? 0);
   }
 
   const A = activeInputs[0] ?? 0;
   const B = activeInputs[1] ?? 0;
+  inputs = resolvedInputs;
 
   switch (kind) {
     // ─── Basic Gates (2 to 8 Inputs) ─────────────────────────
