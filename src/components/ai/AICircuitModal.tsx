@@ -50,6 +50,21 @@ const EXAMPLE_PROMPTS = [
     desc: '3-Bit Ripple Counter with clock and probes',
     prompt: 'Design a 3-bit binary asynchronous up-counter using 3 JK flip-flops (ff_jk) with J and K tied HIGH, clocked by a 5Hz clock source, with logic output probes on Q0, Q1, Q2.',
   },
+  {
+    title: 'Center-Tapped Full-Wave Rectifier',
+    desc: 'Transformer CT with 2 Diodes & Filter Cap',
+    prompt: 'Design a center-tapped full-wave rectifier using transformer_ct with 60Hz AC voltage source, 2 diodes, filter capacitor, load resistor, and an oscilloscope probe across the load.',
+  },
+  {
+    title: '4:1 Multiplexer Data Selector',
+    desc: '4-to-1 MUX with Logic Inputs & Probe',
+    prompt: 'Design a 4:1 multiplexer data selector using mux_4to1 with digital_input switches for select lines S0, S1 and data inputs I0-I3, with a digital_output probe on Y.',
+  },
+  {
+    title: 'BCD to 7-Segment Decoder',
+    desc: 'Binary address to 7-Segment display lines',
+    prompt: 'Design a BCD to 7-segment display driver using decoder_bcd_to_7seg with 4 digital_input switches for inputs A, B, C, D and digital_output probes on segment outputs a through g.',
+  },
 ];
 
 export const AICircuitModal: React.FC = () => {

@@ -186,26 +186,49 @@ Generate a 100% complete, fully wired, closed-loop circuit JSON.
 
 COMPONENTS & PIN IDENTIFIERS:
 - "bjt_npn", "bjt_pnp": pins are "base", "collector", "emitter" (params: {"beta": 100})
-- "mosfet_n_enh", "mosfet_p_enh": pins are "gate", "drain", "source"
+- "mosfet_n_enh", "mosfet_p_enh", "mosfet_n_dep", "mosfet_p_dep": pins are "gate", "drain", "source"
 - "resistor", "capacitor", "inductor", "diode", "zener", "led": pins are "p" (pin 1 / anode), "n" (pin 2 / cathode)
+- "transformer": pins are "p1", "p2" (primary), "s1", "s2" (secondary) (params: {"turnsRatio": 1.0, "primaryInductance": 0.01})
+- "transformer_ct": pins are "p1", "p2" (primary), "s1", "ct", "s2" (center-tapped secondary) (params: {"turnsRatio1": 1.0, "turnsRatio2": 1.0})
+- "potentiometer": pins are "p", "n", "wiper" (params: {"resistance": 10000, "wiper": 0.5})
+- "switch", "pushbutton": pins are "p", "n"
 - "opamp": pins are "inp" (non-inverting), "inn" (inverting), "out", "vcc", "vee"
-- "dc_voltage": pins are "p" (V+), "n" (GND)
-- "ac_voltage": pins are "p" (SIG), "n" (GND)
-- "signal_generator": pins are "out", "gnd"
-- "ground": pins are "p" (GND potential)
+- "ic555": pins are "gnd", "trig", "out", "rst", "ctrl", "thres", "disch", "vcc"
+- "dc_voltage": pins are "p" (V+), "n" (GND) (params: {"voltage": 5})
+- "ac_voltage": pins are "p" (SIG), "n" (GND) (params: {"voltage": 5, "frequency": 60})
+- "signal_generator": pins are "out", "gnd" (params: {"waveform": "sine", "frequency": 60, "amplitude": 5})
+- "ground": pins are "p" (GND reference 0V)
 - "oscilloscope": pins are "p" (PROBE), "n" (GND)
+- "voltmeter", "ammeter", "multimeter": pins are "p", "n"
+- "logic_analyzer": pins are "ch1", "ch2", "ch3", "ch4"
 - "gate_and", "gate_or", "gate_nand", "gate_nor", "gate_xor", "gate_xnor": pins are "A", "B", "out"
 - "gate_not": pins are "A", "out"
-- "clock_source": pins are "out" (CLK)
-- "digital_input": pins are "out"
+- "clock_source": pins are "out" (CLK) (params: {"pulsePeriod": 0.01, "dutyCycle": 50})
+- "digital_input": pins are "out" (params: {"logicState": 0 | 1})
 - "digital_output": pins are "in"
 - "ff_d": pins are "D", "CLK", "CLR", "Q", "Qbar"
+- "ff_t": pins are "T", "CLK", "CLR", "Q", "Qbar"
 - "ff_jk": pins are "J", "K", "CLK", "CLR", "SET", "Q", "Qbar"
+- "ff_sr": pins are "S", "R", "CLK", "CLR", "SET", "Q", "Qbar"
+- "latch_d": pins are "D", "EN", "Q", "Qbar"
+- "latch_sr": pins are "S", "R", "Q", "Qbar"
+- "counter_4bit": pins are "CLK", "CLR", "EN", "Q0", "Q1", "Q2", "Q3", "TC"
+- "mux_2to1": pins are "I0", "I1", "EN", "S", "Y", "Ybar"
+- "mux_4to1": pins are "I0", "I1", "I2", "I3", "EN", "S0", "S1", "Y", "Ybar"
+- "mux_8to1": pins are "I0".."I7", "EN", "S0".."S2", "Y", "Ybar"
+- "demux_1to2": pins are "IN", "EN", "S", "Y0", "Y1"
+- "demux_1to4": pins are "IN", "EN", "S0", "S1", "Y0".."Y3"
+- "encoder_4to2": pins are "D0".."D3", "EN", "Y0", "Y1", "V"
+- "encoder_8to3": pins are "D0".."D7", "EN", "Y0".."Y2", "V"
+- "decoder_2to4": pins are "A0", "A1", "EN", "Y0".."Y3"
+- "decoder_3to8": pins are "A0".."A2", "EN", "Y0".."Y7"
+- "decoder_bcd_to_7seg": pins are "A", "B", "C", "D", "a", "b", "c", "d", "e", "f", "g"
 
 RULES:
 1. ALWAYS provide a complete, working closed loop. Every component pin involved in the circuit must have explicit connections.
 2. For analog circuits, ALWAYS connect reference points (power supply negative, AC source ground, oscilloscope ground, bias pull-downs, emitter/source resistors) to "ground:p".
-3. Return ONLY pure JSON matching:
+3. Digital ICs and MSI blocks (MUX, DEMUX, Encoders, Decoders) support pin defaults (e.g. EN defaults to active). For unassigned control/input pins, the engine handles defaults.
+4. Return ONLY pure JSON matching:
 {
   "title": "Circuit Title",
   "description": "Short explanation",

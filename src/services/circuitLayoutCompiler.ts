@@ -138,6 +138,70 @@ export function resolvePinHandle(
     return 'p';
   }
 
+  // Transformers (Standard & Center-Tapped)
+  if (kind === 'transformer' || kind === 'transformer_ct') {
+    if (['p1', 'pri1', 'primary1', 'in1', 'p+'].includes(cleanLower)) return 'p1';
+    if (['p2', 'pri2', 'primary2', 'in2', 'p-'].includes(cleanLower)) return 'p2';
+    if (['s1', 'sec1', 'secondary1', 'out1', 's+'].includes(cleanLower)) return 's1';
+    if (['s2', 'sec2', 'secondary2', 'out2', 's-'].includes(cleanLower)) return 's2';
+    if (['ct', 'centertap', 'center_tap', 'tap', 'center'].includes(cleanLower)) return 'ct';
+  }
+
+  // Multiplexers (2:1, 4:1, 8:1)
+  if (kind.startsWith('mux_')) {
+    if (['en', 'enable', 'strobe'].includes(cleanLower)) return 'EN';
+    if (['ybar', 'yb', 'y_bar', 'not_y', '!y', 'qbar', 'zbar'].includes(cleanLower)) return 'Ybar';
+    if (['y', 'out', 'output', 'z'].includes(cleanLower)) return 'Y';
+    if (kind === 'mux_2to1' && ['s', 'sel', 's0', 'sel0'].includes(cleanLower)) return 'S';
+    if (['s0', 'sel0'].includes(cleanLower)) return 'S0';
+    if (['s1', 'sel1'].includes(cleanLower)) return 'S1';
+    if (['s2', 'sel2'].includes(cleanLower)) return 'S2';
+    for (let i = 0; i < 8; i++) {
+      if ([`i${i}`, `d${i}`, `in${i}`, `data${i}`].includes(cleanLower)) return `I${i}`;
+    }
+  }
+
+  // Demultiplexers (1:2, 1:4)
+  if (kind.startsWith('demux_')) {
+    if (['d', 'in', 'din', 'data', 'i'].includes(cleanLower)) return 'IN';
+    if (['en', 'enable', 'strobe'].includes(cleanLower)) return 'EN';
+    if (kind === 'demux_1to2' && ['s', 'sel', 's0', 'sel0'].includes(cleanLower)) return 'S';
+    if (['s0', 'sel0'].includes(cleanLower)) return 'S0';
+    if (['s1', 'sel1'].includes(cleanLower)) return 'S1';
+    for (let i = 0; i < 4; i++) {
+      if ([`y${i}`, `out${i}`, `o${i}`].includes(cleanLower)) return `Y${i}`;
+    }
+  }
+
+  // Priority Encoders (4:2, 8:3)
+  if (kind.startsWith('encoder_')) {
+    if (['en', 'enable'].includes(cleanLower)) return 'EN';
+    if (['v', 'valid', 'gs', 'eo'].includes(cleanLower)) return 'V';
+    for (let i = 0; i < 8; i++) {
+      if ([`d${i}`, `i${i}`, `in${i}`].includes(cleanLower)) return `D${i}`;
+      if ([`y${i}`, `out${i}`, `o${i}`, `a${i}`].includes(cleanLower)) return `Y${i}`;
+    }
+  }
+
+  // Decoders (2:4, 3:8, BCD to 7-Segment)
+  if (kind.startsWith('decoder_')) {
+    if (['en', 'enable'].includes(cleanLower)) return 'EN';
+    if (kind === 'decoder_bcd_to_7seg') {
+      if (['in0', 'd0', 'a', 'lsb'].includes(cleanLower)) return 'A';
+      if (['in1', 'd1', 'b'].includes(cleanLower)) return 'B';
+      if (['in2', 'd2', 'c'].includes(cleanLower)) return 'C';
+      if (['in3', 'd3', 'd', 'msb'].includes(cleanLower)) return 'D';
+      if (['a', 'b', 'c', 'd', 'e', 'f', 'g'].includes(cleanLower)) return cleanLower;
+    } else {
+      for (let i = 0; i < 3; i++) {
+        if ([`a${i}`, `in${i}`, `s${i}`, `sel${i}`].includes(cleanLower)) return `A${i}`;
+      }
+      for (let i = 0; i < 8; i++) {
+        if ([`y${i}`, `out${i}`, `o${i}`].includes(cleanLower)) return `Y${i}`;
+      }
+    }
+  }
+
   // 4. General 2-terminal passives & instruments & rails
   // Positive / Anode / Input / V+ / Signal / Terminal 1
   if (['1', 'p', '+', 'pos', 'positive', 'a', 'anode', 'v+', 'sig', 'signal', 'in', 'probe', 'vcc'].includes(cleanLower)) {

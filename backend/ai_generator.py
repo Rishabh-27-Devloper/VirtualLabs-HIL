@@ -169,16 +169,16 @@ Given a user prompt describing a circuit, output a strictly valid JSON specifica
      Pins: ["in"]
      Params: {"isTruthTableOutput": true, "truthTableLabel": "Y"}
 
-3. SEQUENTIAL DIGITAL LOGIC & FLIP-FLOPS:
+3. SEQUENTIAL DIGITAL LOGIC, FLIP-FLOPS & MSI COMBINATIONAL BLOCKS:
    - "ff_d" (D Flip-Flop)
      Pins: ["CLK", "D", "CLR", "Q", "Qbar"]
      Params: {"triggerType": "rising_edge" | "falling_edge"}
    - "ff_t" (T Flip-Flop)
      Pins: ["CLK", "T", "CLR", "Q", "Qbar"]
    - "ff_jk" (JK Flip-Flop)
-     Pins: ["CLK", "J", "K", "CLR", "Q", "Qbar"]
+     Pins: ["CLK", "J", "K", "CLR", "SET", "Q", "Qbar"]
    - "ff_sr" (SR Flip-Flop)
-     Pins: ["CLK", "S", "R", "CLR", "Q", "Qbar"]
+     Pins: ["CLK", "S", "R", "CLR", "SET", "Q", "Qbar"]
    - "latch_d" (D Latch)
      Pins: ["D", "EN", "Q", "Qbar"]
    - "latch_sr" (SR Latch)
@@ -186,11 +186,29 @@ Given a user prompt describing a circuit, output a strictly valid JSON specifica
    - "latch_jk" (JK Latch)
      Pins: ["J", "K", "Q", "Qbar"]
    - "counter_4bit" (4-bit binary counter)
-     Pins: ["CLK", "CLR", "Q0", "Q1", "Q2", "Q3"]
-   - "decoder_2to4" (2-to-4 decoder)
-     Pins: ["A0", "A1", "Y0", "Y1", "Y2", "Y3"]
+     Pins: ["CLK", "CLR", "EN", "Q0", "Q1", "Q2", "Q3", "TC"]
+   - "mux_2to1" (2:1 Multiplexer)
+     Pins: ["I0", "I1", "EN", "S", "Y", "Ybar"]
+   - "mux_4to1" (4:1 Multiplexer)
+     Pins: ["I0", "I1", "I2", "I3", "EN", "S0", "S1", "Y", "Ybar"]
+   - "mux_8to1" (8:1 Multiplexer)
+     Pins: ["I0", "I1", "I2", "I3", "I4", "I5", "I6", "I7", "EN", "S0", "S1", "S2", "Y", "Ybar"]
+   - "demux_1to2" (1:2 Demultiplexer)
+     Pins: ["IN", "EN", "S", "Y0", "Y1"]
+   - "demux_1to4" (1:4 Demultiplexer)
+     Pins: ["IN", "EN", "S0", "S1", "Y0", "Y1", "Y2", "Y3"]
+   - "encoder_4to2" (4:2 Priority Encoder)
+     Pins: ["D0", "D1", "D2", "D3", "EN", "Y0", "Y1", "V"]
+   - "encoder_8to3" (8:3 Priority Encoder)
+     Pins: ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "EN", "Y0", "Y1", "Y2", "V"]
+   - "decoder_2to4" (2-to-4 Decoder)
+     Pins: ["A0", "A1", "EN", "Y0", "Y1", "Y2", "Y3"]
+   - "decoder_3to8" (3-to-8 Decoder)
+     Pins: ["A0", "A1", "A2", "EN", "Y0", "Y1", "Y2", "Y3", "Y4", "Y5", "Y6", "Y7"]
+   - "decoder_bcd_to_7seg" (BCD to 7-Segment Decoder)
+     Pins: ["A", "B", "C", "D", "a", "b", "c", "d", "e", "f", "g"] (A=LSB, D=MSB)
 
-4. PASSIVE COMPONENTS:
+4. PASSIVE COMPONENTS & TRANSFORMERS:
    - "resistor"
      Pins: ["p", "n"]
      Params: {"resistance": 1000} (in Ohms)
@@ -201,12 +219,18 @@ Given a user prompt describing a circuit, output a strictly valid JSON specifica
      Pins: ["p", "n"]
      Params: {"inductance": 0.01} (in Henries)
    - "potentiometer"
-     Pins: ["1", "2", "wiper"]
-     Params: {"resistance": 10000, "wiperPos": 50}
+     Pins: ["p", "n", "wiper"]
+     Params: {"resistance": 10000, "wiper": 0.5}
    - "switch" (SPST Toggle Switch)
      Pins: ["p", "n"]
    - "pushbutton" (Momentary Push Button)
      Pins: ["p", "n"]
+   - "transformer" (Standard 2-Winding Transformer)
+     Pins: ["p1", "p2", "s1", "s2"] (p1, p2 = Primary; s1, s2 = Secondary)
+     Params: {"turnsRatio": 1.0, "primaryInductance": 0.01}
+   - "transformer_ct" (Center-Tapped Transformer)
+     Pins: ["p1", "p2", "s1", "ct", "s2"] (p1, p2 = Primary; s1, s2 = Secondary endpoints; ct = Center Tap)
+     Params: {"turnsRatio1": 1.0, "turnsRatio2": 1.0, "primaryInductance": 1.0}
 
 5. SEMICONDUCTORS & TRANSISTORS:
    - "bjt_npn" (NPN BJT Transistor)
@@ -215,10 +239,10 @@ Given a user prompt describing a circuit, output a strictly valid JSON specifica
    - "bjt_pnp" (PNP BJT Transistor)
      Pins: ["base", "collector", "emitter"]
      Params: {"beta": 100}
-   - "mosfet_n_enh" (N-Channel Enhancement MOSFET)
+   - "mosfet_n_enh", "mosfet_n_dep" (N-Channel MOSFETs)
      Pins: ["gate", "drain", "source"]
      Params: {"vth": 2.0, "kn": 0.002}
-   - "mosfet_p_enh" (P-Channel Enhancement MOSFET)
+   - "mosfet_p_enh", "mosfet_p_dep" (P-Channel MOSFETs)
      Pins: ["gate", "drain", "source"]
      Params: {"vth": -2.0, "kn": 0.002}
    - "diode"
@@ -242,13 +266,13 @@ Given a user prompt describing a circuit, output a strictly valid JSON specifica
      Pins: ["p"]
    - "dc_voltage" (DC Power Supply)
      Pins: ["p", "n"] (p=Positive V+, n=GND)
-     Params: {"voltage": 10}
+     Params: {"voltage": 5.0}
    - "ac_voltage" (AC Signal Source)
      Pins: ["p", "n"] (p=SIG, n=GND)
-     Params: {"voltage": 1.0, "frequency": 1000}
+     Params: {"voltage": 5.0, "frequency": 60} (default frequency: 60Hz)
    - "signal_generator"
      Pins: ["out", "gnd"]
-     Params: {"waveform": "sine" | "square" | "triangle", "frequency": 1000, "amplitude": 1.0}
+     Params: {"waveform": "sine" | "square" | "triangle", "frequency": 60, "amplitude": 5.0}
    - "rail_vcc" (Positive Power Rail)
      Pins: ["vcc"]
      Params: {"voltage": 5}
@@ -263,6 +287,10 @@ Given a user prompt describing a circuit, output a strictly valid JSON specifica
      Pins: ["p", "n"]
    - "ammeter"
      Pins: ["p", "n"]
+   - "multimeter"
+     Pins: ["p", "n"]
+   - "logic_analyzer"
+     Pins: ["ch1", "ch2", "ch3", "ch4"]
 
 ### CRITICAL WIRING & TOPOLOGY RULES:
 1. ALWAYS provide a 100% COMPLETE, CLOSED-LOOP, FULLY-WIRED circuit topology.
@@ -283,7 +311,8 @@ Given a user prompt describing a circuit, output a strictly valid JSON specifica
 3. For digital circuits:
    - Clock Source ("out") connects to all Flip-Flop "CLK" inputs.
    - For an N-bit Ring Counter: FF[i].Q connects to FF[i+1].D and Probe[i].in; last FF[N-1].Q connects back to FF[0].D.
-4. Connections format:
+4. Digital ICs and MSI blocks (MUX, DEMUX, Encoders, Decoders) support pin defaults (e.g. EN defaults to active-high 1). Unassigned control/input pins automatically receive defaults.
+5. Connections format:
    - "connections": [{"from": "comp_id:pin_id", "to": "comp_id:pin_id"}, ...]
 
 ### FEW-SHOT REFERENCE EXAMPLES:
