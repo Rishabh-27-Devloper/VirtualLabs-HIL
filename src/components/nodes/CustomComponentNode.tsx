@@ -242,6 +242,36 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
             <path d="M 0 15 L 15 15 C 15 5, 25 5, 25 15 C 25 5, 35 5, 35 15 C 35 5, 45 5, 45 15 C 45 5, 55 5, 55 15 C 55 5, 65 5, 65 15 L 80 15" />
           </svg>
         )}
+        {kind === 'transformer' && (
+          <svg className={`w-20 h-14 stroke-2 fill-none ${isDark ? 'stroke-cyan-400' : 'stroke-cyan-700'}`} viewBox="0 0 100 70">
+            {/* Primary Coil (Left side) */}
+            <path d="M 0 18 L 25 18 C 35 18, 35 28, 25 28 C 35 28, 35 38, 25 38 C 35 38, 35 48, 25 48 L 0 48" />
+            {/* Iron Core Dual Parallel Bars */}
+            <line x1="45" y1="12" x2="45" y2="54" className={`${isDark ? 'stroke-slate-500' : 'stroke-slate-400'} stroke-[1.8]`} />
+            <line x1="55" y1="12" x2="55" y2="54" className={`${isDark ? 'stroke-slate-500' : 'stroke-slate-400'} stroke-[1.8]`} />
+            {/* Secondary Coil (Right side) */}
+            <path d="M 100 18 L 75 18 C 65 18, 65 28, 75 28 C 65 28, 65 38, 75 38 C 65 38, 65 48, 75 48 L 100 48" />
+            {/* Polarity Dots */}
+            <circle cx="20" cy="14" r="2.5" className={isDark ? 'fill-cyan-400' : 'fill-cyan-700'} stroke="none" />
+            <circle cx="80" cy="14" r="2.5" className={isDark ? 'fill-cyan-400' : 'fill-cyan-700'} stroke="none" />
+          </svg>
+        )}
+        {kind === 'transformer_ct' && (
+          <svg className={`w-22 h-16 stroke-2 fill-none ${isDark ? 'stroke-cyan-400' : 'stroke-cyan-700'}`} viewBox="0 0 110 80">
+            {/* Primary Coil (Left side) */}
+            <path d="M 0 20 L 25 20 C 35 20, 35 30, 25 30 C 35 30, 35 40, 25 40 C 35 40, 35 50, 25 50 C 35 50, 35 60, 25 60 L 0 60" />
+            {/* Iron Core Dual Parallel Bars */}
+            <line x1="48" y1="10" x2="48" y2="70" className={`${isDark ? 'stroke-slate-500' : 'stroke-slate-400'} stroke-[1.8]`} />
+            <line x1="58" y1="10" x2="58" y2="70" className={`${isDark ? 'stroke-slate-500' : 'stroke-slate-400'} stroke-[1.8]`} />
+            {/* Secondary Coil Upper & Lower with Center Tap */}
+            <path d="M 110 16 L 82 16 C 72 16, 72 28, 82 28 C 72 28, 72 40, 82 40" />
+            <line x1="82" y1="40" x2="110" y2="40" />
+            <path d="M 82 40 C 72 40, 72 52, 82 52 C 72 52, 72 64, 82 64 L 110 64" />
+            {/* Polarity Dots */}
+            <circle cx="20" cy="14" r="2.5" className={isDark ? 'fill-cyan-400' : 'fill-cyan-700'} stroke="none" />
+            <circle cx="88" cy="10" r="2.5" className={isDark ? 'fill-cyan-400' : 'fill-cyan-700'} stroke="none" />
+          </svg>
+        )}
         {kind === 'ground' && (
           <svg className={`w-10 h-8 stroke-2 fill-none ${isDark ? 'stroke-slate-400' : 'stroke-slate-700'}`} viewBox="0 0 40 30">
             <path d="M 20 0 L 20 12 M 5 12 L 35 12 M 10 18 L 30 18 M 15 24 L 25 24" />
@@ -803,15 +833,35 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
             </div>
           );
         })()}
-        {(kind === 'counter_4bit' || kind === 'decoder_2to4') && (
-          <div className={`w-20 h-14 rounded border p-1 flex flex-col justify-between font-mono text-[8px] ${isDark ? 'bg-slate-950 border-emerald-500/60' : 'bg-slate-50 border-emerald-700'}`}>
-            <div className="font-bold text-center text-emerald-400">{kind === 'counter_4bit' ? '4-BIT CNT' : '2:4 DEC'}</div>
-            <div className="flex justify-between text-slate-300 font-bold">
-              <span>IN</span>
-              <span>Q[3:0]</span>
+        {/* Digital MSI Blocks (Counters, Decoders, Encoders, MUX, DEMUX) */}
+        {(kind.startsWith('mux_') || kind.startsWith('demux_') || kind.startsWith('encoder_') || kind.startsWith('decoder_') || kind === 'counter_4bit') && (() => {
+          let title = 'DIGITAL';
+          let inLabel = 'IN';
+          let outLabel = 'OUT';
+          if (kind === 'mux_2to1') { title = '2:1 MUX'; inLabel = 'I0,I1'; outLabel = 'Y,Ȳ'; }
+          else if (kind === 'mux_4to1') { title = '4:1 MUX'; inLabel = 'I0..I3'; outLabel = 'Y,Ȳ'; }
+          else if (kind === 'mux_8to1') { title = '8:1 MUX'; inLabel = 'I0..I7'; outLabel = 'Y,Ȳ'; }
+          else if (kind === 'demux_1to2') { title = '1:2 DEMUX'; inLabel = 'IN'; outLabel = 'Y0,Y1'; }
+          else if (kind === 'demux_1to4') { title = '1:4 DEMUX'; inLabel = 'IN'; outLabel = 'Y0..Y3'; }
+          else if (kind === 'encoder_4to2') { title = '4:2 ENC'; inLabel = 'D0..D3'; outLabel = 'Y[1:0],V'; }
+          else if (kind === 'encoder_8to3') { title = '8:3 ENC'; inLabel = 'D0..D7'; outLabel = 'Y[2:0],V'; }
+          else if (kind === 'decoder_2to4') { title = '2:4 DEC'; inLabel = 'A[1:0]'; outLabel = 'Y[3:0]'; }
+          else if (kind === 'decoder_3to8') { title = '3:8 DEC'; inLabel = 'A[2:0]'; outLabel = 'Y[7:0]'; }
+          else if (kind === 'decoder_bcd_to_7seg') { title = 'BCD->7SEG'; inLabel = 'BCD'; outLabel = 'a..g'; }
+          else if (kind === 'counter_4bit') { title = '4-BIT CNT'; inLabel = 'CLK,CLR'; outLabel = 'Q[3:0]'; }
+
+          return (
+            <div className={`w-24 h-16 rounded-lg border-2 p-1.5 flex flex-col justify-between font-mono text-[9px] shadow-sm ${
+              isDark ? 'bg-slate-950/90 border-emerald-500/70 text-slate-200' : 'bg-slate-50 border-emerald-600 text-slate-800'
+            }`}>
+              <div className="font-extrabold text-center text-emerald-400 text-[10px] tracking-wider border-b border-emerald-500/30 pb-0.5">{title}</div>
+              <div className="flex justify-between items-center text-[8px] font-bold px-0.5 text-slate-400">
+                <span className="text-emerald-500/90">{inLabel}</span>
+                <span className="text-cyan-400">{outLabel}</span>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
         {kind === 'led' && (() => {
           const vP = compSimState?.nodeVoltages?.['p'] ?? 0;
           const vN = compSimState?.nodeVoltages?.['n'] ?? 0;
@@ -1717,6 +1767,37 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
               onChange={(e) => updateComponentParams(id, { voltage: parseFloat(e.target.value) || 0 })}
             />
             <span>V</span>
+          </div>
+        )}
+
+        {/* TRANSFORMERS */}
+        {(kind === 'transformer' || kind === 'transformer_ct') && (
+          <div className={`flex flex-col gap-1 text-[10px] font-mono w-full px-2 ${isDark ? 'text-cyan-400' : 'text-cyan-800 font-semibold'}`}>
+            <div className="flex items-center justify-between w-full">
+              <span className={isDark ? 'text-slate-400' : 'text-slate-700 font-bold'}>Ratio (n):</span>
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.01"
+                  max="100"
+                  className={`w-14 px-1 py-0.5 border rounded text-center text-[10px] outline-none focus:border-cyan-500 font-bold ${
+                    isDark ? 'bg-slate-950 border-slate-750 text-white' : 'bg-slate-100 border-2 border-slate-300 text-slate-900'
+                  }`}
+                  value={params.turnsRatio ?? (kind === 'transformer_ct' ? 2.0 : 1.0)}
+                  onChange={(e) => {
+                    const r = Math.max(0.01, parseFloat(e.target.value) || 1.0);
+                    updateComponentParams(id, { turnsRatio: r, turnsRatio1: r / 2, turnsRatio2: r / 2 });
+                  }}
+                />
+              </div>
+            </div>
+            {compSimState?.nodeRmsVoltages && (
+              <div className="flex justify-between text-[9px] text-slate-400 font-bold pt-0.5">
+                <span>Vp: {formatVolts(Math.abs((compSimState.nodeRmsVoltages['p1'] ?? 0) - (compSimState.nodeRmsVoltages['p2'] ?? 0)))}</span>
+                <span>Vs: {formatVolts(Math.abs((compSimState.nodeRmsVoltages['s1'] ?? 0) - (compSimState.nodeRmsVoltages[kind === 'transformer_ct' ? 'ct' : 's2'] ?? 0)))}</span>
+              </div>
+            )}
           </div>
         )}
 

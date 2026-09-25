@@ -197,7 +197,11 @@ export const TruthTableModal: React.FC = () => {
 
             // Check if this is a digital gate/component
             const isGate = comp.kind.startsWith('gate_') ||
-              ['latch_sr', 'latch_d', 'latch_jk', 'ff_d', 'ff_t', 'ff_jk', 'ff_sr', 'counter_4bit', 'decoder_2to4'].includes(comp.kind);
+              comp.kind.startsWith('mux_') ||
+              comp.kind.startsWith('demux_') ||
+              comp.kind.startsWith('encoder_') ||
+              comp.kind.startsWith('decoder_') ||
+              ['latch_sr', 'latch_d', 'latch_jk', 'ff_d', 'ff_t', 'ff_jk', 'ff_sr', 'counter_4bit'].includes(comp.kind);
 
             if (!isGate) continue;
 
@@ -207,9 +211,11 @@ export const TruthTableModal: React.FC = () => {
 
             // Standard input pin names for gates
             const inputPinNames = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H',
-              'in0', 'in1', 'in2', 'in3', 'in4', 'in5', 'in6', 'in7',
-              'S', 'R', 'D', 'T', 'J', 'K', 'CLK', 'CLR', 'SET', 'PRE', 'EN',
-              'A0', 'A1'];
+              'in', 'IN', 'in0', 'in1', 'in2', 'in3', 'in4', 'in5', 'in6', 'in7',
+              'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7',
+              'S', 'S0', 'S1', 'S2', 'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7',
+              'R', 'T', 'J', 'K', 'CLK', 'CLR', 'SET', 'PRE', 'EN',
+              'A0', 'A1', 'A2', 'A3'];
 
             for (const pinName of inputPinNames) {
               const pinKey = `${id}::${pinName}`;

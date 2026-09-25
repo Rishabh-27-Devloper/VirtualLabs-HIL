@@ -356,6 +356,169 @@ function isClockTriggered(
       return outs;
     }
 
+    // ─── 3-to-8 Decoder ──────────────────────────────────────
+    case 'decoder_3to8': {
+      const A0 = inputs['A0'] ?? inputs['a0'] ?? 0;
+      const A1 = inputs['A1'] ?? inputs['a1'] ?? 0;
+      const A2 = inputs['A2'] ?? inputs['a2'] ?? 0;
+      const EN = inputs['EN'] ?? inputs['en'] ?? 1;
+      const outs: Record<string, LogicLevel> = {
+        Y0: 0, Y1: 0, Y2: 0, Y3: 0, Y4: 0, Y5: 0, Y6: 0, Y7: 0,
+      };
+      if (EN === 1 && (A0 === 0 || A0 === 1) && (A1 === 0 || A1 === 1) && (A2 === 0 || A2 === 1)) {
+        const idx = (A2 as number) * 4 + (A1 as number) * 2 + (A0 as number);
+        outs[`Y${idx}`] = 1;
+      }
+      return outs;
+    }
+
+    // ─── BCD to 7-Segment Decoder ─────────────────────────────
+    case 'decoder_bcd_to_7seg': {
+      const A = inputs['A'] ?? inputs['a'] ?? inputs['A0'] ?? 0;
+      const B = inputs['B'] ?? inputs['b'] ?? inputs['A1'] ?? 0;
+      const C = inputs['C'] ?? inputs['c'] ?? inputs['A2'] ?? 0;
+      const D = inputs['D'] ?? inputs['d'] ?? inputs['A3'] ?? 0;
+      const bcd = ((D === 1 ? 1 : 0) * 8 + (C === 1 ? 1 : 0) * 4 + (B === 1 ? 1 : 0) * 2 + (A === 1 ? 1 : 0));
+      const patterns: Record<number, Record<string, LogicLevel>> = {
+        0: { a: 1, b: 1, c: 1, d: 1, e: 1, f: 1, g: 0 },
+        1: { a: 0, b: 1, c: 1, d: 0, e: 0, f: 0, g: 0 },
+        2: { a: 1, b: 1, c: 0, d: 1, e: 1, f: 0, g: 1 },
+        3: { a: 1, b: 1, c: 1, d: 1, e: 0, f: 0, g: 1 },
+        4: { a: 0, b: 1, c: 1, d: 0, e: 0, f: 1, g: 1 },
+        5: { a: 1, b: 0, c: 1, d: 1, e: 0, f: 1, g: 1 },
+        6: { a: 1, b: 0, c: 1, d: 1, e: 1, f: 1, g: 1 },
+        7: { a: 1, b: 1, c: 1, d: 0, e: 0, f: 0, g: 0 },
+        8: { a: 1, b: 1, c: 1, d: 1, e: 1, f: 1, g: 1 },
+        9: { a: 1, b: 1, c: 1, d: 1, e: 0, f: 1, g: 1 },
+      };
+      return patterns[bcd] ?? { a: 0, b: 0, c: 0, d: 0, e: 0, f: 0, g: 0 };
+    }
+
+    // ─── Multiplexers (MUX) ──────────────────────────────────
+    case 'mux_2to1': {
+      const EN = inputs['EN'] ?? inputs['en'] ?? 1;
+      const S = inputs['S'] ?? inputs['s'] ?? 0;
+      const I0 = inputs['I0'] ?? inputs['i0'] ?? 0;
+      const I1 = inputs['I1'] ?? inputs['i1'] ?? 0;
+      if (EN === 0) return { Y: 0, Ybar: 1 };
+      const out = S === 1 ? I1 : I0;
+      const yVal = out === 1 ? 1 : 0;
+      return { Y: yVal as LogicLevel, Ybar: (yVal === 1 ? 0 : 1) as LogicLevel };
+    }
+
+    case 'mux_4to1': {
+      const EN = inputs['EN'] ?? inputs['en'] ?? 1;
+      const S0 = inputs['S0'] ?? inputs['s0'] ?? 0;
+      const S1 = inputs['S1'] ?? inputs['s1'] ?? 0;
+      const I = [
+        inputs['I0'] ?? inputs['i0'] ?? 0,
+        inputs['I1'] ?? inputs['i1'] ?? 0,
+        inputs['I2'] ?? inputs['i2'] ?? 0,
+        inputs['I3'] ?? inputs['i3'] ?? 0,
+      ];
+      if (EN === 0) return { Y: 0, Ybar: 1 };
+      const sel = ((S1 === 1 ? 1 : 0) * 2 + (S0 === 1 ? 1 : 0));
+      const out = I[sel];
+      const yVal = out === 1 ? 1 : 0;
+      return { Y: yVal as LogicLevel, Ybar: (yVal === 1 ? 0 : 1) as LogicLevel };
+    }
+
+    case 'mux_8to1': {
+      const EN = inputs['EN'] ?? inputs['en'] ?? 1;
+      const S0 = inputs['S0'] ?? inputs['s0'] ?? 0;
+      const S1 = inputs['S1'] ?? inputs['s1'] ?? 0;
+      const S2 = inputs['S2'] ?? inputs['s2'] ?? 0;
+      const I = [
+        inputs['I0'] ?? inputs['i0'] ?? 0,
+        inputs['I1'] ?? inputs['i1'] ?? 0,
+        inputs['I2'] ?? inputs['i2'] ?? 0,
+        inputs['I3'] ?? inputs['i3'] ?? 0,
+        inputs['I4'] ?? inputs['i4'] ?? 0,
+        inputs['I5'] ?? inputs['i5'] ?? 0,
+        inputs['I6'] ?? inputs['i6'] ?? 0,
+        inputs['I7'] ?? inputs['i7'] ?? 0,
+      ];
+      if (EN === 0) return { Y: 0, Ybar: 1 };
+      const sel = ((S2 === 1 ? 1 : 0) * 4 + (S1 === 1 ? 1 : 0) * 2 + (S0 === 1 ? 1 : 0));
+      const out = I[sel];
+      const yVal = out === 1 ? 1 : 0;
+      return { Y: yVal as LogicLevel, Ybar: (yVal === 1 ? 0 : 1) as LogicLevel };
+    }
+
+    // ─── Demultiplexers (DEMUX) ───────────────────────────────
+    case 'demux_1to2': {
+      const EN = inputs['EN'] ?? inputs['en'] ?? 1;
+      const S = inputs['S'] ?? inputs['s'] ?? 0;
+      const IN = inputs['IN'] ?? inputs['in'] ?? 0;
+      if (EN === 0) return { Y0: 0, Y1: 0 };
+      const inVal = IN === 1 ? 1 : 0;
+      return {
+        Y0: (S === 0 ? inVal : 0) as LogicLevel,
+        Y1: (S === 1 ? inVal : 0) as LogicLevel,
+      };
+    }
+
+    case 'demux_1to4': {
+      const EN = inputs['EN'] ?? inputs['en'] ?? 1;
+      const S0 = inputs['S0'] ?? inputs['s0'] ?? 0;
+      const S1 = inputs['S1'] ?? inputs['s1'] ?? 0;
+      const IN = inputs['IN'] ?? inputs['in'] ?? 0;
+      const outs: Record<string, LogicLevel> = { Y0: 0, Y1: 0, Y2: 0, Y3: 0 };
+      if (EN === 0) return outs;
+      const sel = ((S1 === 1 ? 1 : 0) * 2 + (S0 === 1 ? 1 : 0));
+      const inVal = IN === 1 ? 1 : 0;
+      outs[`Y${sel}`] = inVal as LogicLevel;
+      return outs;
+    }
+
+    // ─── Encoders ─────────────────────────────────────────────
+    case 'encoder_4to2': {
+      const EN = inputs['EN'] ?? inputs['en'] ?? 1;
+      if (EN === 0) return { Y0: 0, Y1: 0, V: 0 };
+      const D = [
+        inputs['D0'] ?? inputs['d0'] ?? 0,
+        inputs['D1'] ?? inputs['d1'] ?? 0,
+        inputs['D2'] ?? inputs['d2'] ?? 0,
+        inputs['D3'] ?? inputs['d3'] ?? 0,
+      ];
+      for (let i = 3; i >= 0; i--) {
+        if (D[i] === 1) {
+          return {
+            Y1: (i & 2 ? 1 : 0) as LogicLevel,
+            Y0: (i & 1 ? 1 : 0) as LogicLevel,
+            V: 1,
+          };
+        }
+      }
+      return { Y0: 0, Y1: 0, V: 0 };
+    }
+
+    case 'encoder_8to3': {
+      const EN = inputs['EN'] ?? inputs['en'] ?? 1;
+      if (EN === 0) return { Y0: 0, Y1: 0, Y2: 0, V: 0 };
+      const D = [
+        inputs['D0'] ?? inputs['d0'] ?? 0,
+        inputs['D1'] ?? inputs['d1'] ?? 0,
+        inputs['D2'] ?? inputs['d2'] ?? 0,
+        inputs['D3'] ?? inputs['d3'] ?? 0,
+        inputs['D4'] ?? inputs['d4'] ?? 0,
+        inputs['D5'] ?? inputs['d5'] ?? 0,
+        inputs['D6'] ?? inputs['d6'] ?? 0,
+        inputs['D7'] ?? inputs['d7'] ?? 0,
+      ];
+      for (let i = 7; i >= 0; i--) {
+        if (D[i] === 1) {
+          return {
+            Y2: (i & 4 ? 1 : 0) as LogicLevel,
+            Y1: (i & 2 ? 1 : 0) as LogicLevel,
+            Y0: (i & 1 ? 1 : 0) as LogicLevel,
+            V: 1,
+          };
+        }
+      }
+      return { Y0: 0, Y1: 0, Y2: 0, V: 0 };
+    }
+
     // ─── Digital I/O & Clock ─────────────────────────────────
     case 'clock_source': {
       // Output is computed based on simulation time - handled by dispatcher
@@ -461,7 +624,11 @@ export function propagateDigitalNetwork(
 export function isDigitalComponent(kind: string): boolean {
   return [
     'gate_and', 'gate_or', 'gate_not', 'gate_nand', 'gate_nor', 'gate_xor', 'gate_xnor',
-    'latch_sr', 'latch_d', 'latch_jk', 'ff_d', 'ff_t', 'ff_jk', 'ff_sr', 'counter_4bit', 'decoder_2to4',
+    'latch_sr', 'latch_d', 'latch_jk', 'ff_d', 'ff_t', 'ff_jk', 'ff_sr', 'counter_4bit',
+    'mux_2to1', 'mux_4to1', 'mux_8to1',
+    'demux_1to2', 'demux_1to4',
+    'encoder_4to2', 'encoder_8to3',
+    'decoder_2to4', 'decoder_3to8', 'decoder_bcd_to_7seg',
     'clock_source', 'digital_input', 'digital_output', 'adc', 'dac',
   ].includes(kind);
 }
@@ -481,6 +648,15 @@ function getDigitalInputPins(kind: string): string[] {
     case 'ff_sr': return ['S', 'R', 'CLK', 'CLR', 'SET', 'PRE'];
     case 'counter_4bit': return ['CLK', 'CLR', 'EN'];
     case 'decoder_2to4': return ['A0', 'A1', 'EN'];
+    case 'decoder_3to8': return ['A0', 'A1', 'A2', 'EN'];
+    case 'decoder_bcd_to_7seg': return ['A', 'B', 'C', 'D'];
+    case 'mux_2to1': return ['I0', 'I1', 'S', 'EN'];
+    case 'mux_4to1': return ['I0', 'I1', 'I2', 'I3', 'S0', 'S1', 'EN'];
+    case 'mux_8to1': return ['I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'S0', 'S1', 'S2', 'EN'];
+    case 'demux_1to2': return ['IN', 'S', 'EN'];
+    case 'demux_1to4': return ['IN', 'S0', 'S1', 'EN'];
+    case 'encoder_4to2': return ['D0', 'D1', 'D2', 'D3', 'EN'];
+    case 'encoder_8to3': return ['D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'EN'];
     case 'digital_output': return ['in'];
     case 'adc': return ['in'];
     case 'dac':

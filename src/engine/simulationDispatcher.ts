@@ -52,7 +52,7 @@ export class SimulationDispatcher {
   private activeHILOverrides: Record<string, number> = {};
   private netRmsAvg: Record<string, number> = {};
   private hasScopeComponents = false;
-  private lastSolution: { x: number[]; nodeIndex: Record<string, number> } | null = null;
+  private lastSolution: { x: number[]; nodeIndex: Record<string, number>; vsourceIndex?: Record<string, number> } | null = null;
 
   private ws: WebSocket | null = null;
   private lastEgressSentTime = 0;
@@ -486,7 +486,7 @@ export class SimulationDispatcher {
       // Frame Compute Budget Guard: cap physics execution at 10ms per frame to leave 6.6ms for 60 FPS UI
       if (!isFinal && (performance.now() - computeStart) > 10) {
         if (this.lastSolution) {
-          this._updateTelemetrySnapshot(this.lastSolution.x, this.lastSolution.nodeIndex, this.state.currentTime);
+          this._updateTelemetrySnapshot(this.lastSolution.x, this.lastSolution.nodeIndex, this.state.currentTime, this.lastSolution.vsourceIndex);
         }
         break;
       }
@@ -606,10 +606,10 @@ export class SimulationDispatcher {
       return false;
     }
 
-    const { x, nodeIndex } = mnaSolution;
+    const { x, nodeIndex, vsourceIndex } = mnaSolution;
     this.prevX = x;
     this.prevDt = dt;
-    this.lastSolution = { x, nodeIndex };
+    this.lastSolution = { x, nodeIndex, vsourceIndex };
 
     // Update inductor companion currents
     for (const comp of Object.values(this.netlist.components)) {
@@ -648,7 +648,7 @@ export class SimulationDispatcher {
 
     // Defer heavy component telemetry snapshotting to the final sub-step before UI render
     if (isFinalSubStep) {
-      this._updateTelemetrySnapshot(x, nodeIndex, t);
+      this._updateTelemetrySnapshot(x, nodeIndex, t, vsourceIndex);
     }
 
     this.state.currentTime += dt;
@@ -656,7 +656,12 @@ export class SimulationDispatcher {
     return true;
   }
 
-  private _updateTelemetrySnapshot(x: number[], nodeIndex: Record<string, number>, t: number) {
+  private _updateTelemetrySnapshot(
+    x: number[],
+    nodeIndex: Record<string, number>,
+    t: number,
+    vsourceIndex?: Record<string, number>,
+  ) {
     const shouldRecordProbes = Boolean(this.config.recordProbes && this.state.status === 'running');
 
     // ─── Calculate Running RMS Node Voltages ───
@@ -834,6 +839,28 @@ export class SimulationDispatcher {
         branchCurrents['out'] = iEstimated;
         branchCurrents['n'] = -iEstimated;
         branchCurrents['gnd'] = -iEstimated;
+      } else if (comp.kind === 'transformer') {
+        const secVsIdx = vsourceIndex?.[`vs_${comp.id}_sec`];
+        const iSec = secVsIdx !== undefined && x[secVsIdx] !== undefined ? x[secVsIdx] : 0;
+        const n = comp.params.turnsRatio ?? 1.0;
+        const iPri = n * iSec;
+        branchCurrents['p1'] = iPri;
+        branchCurrents['p2'] = -iPri;
+        branchCurrents['s1'] = -iSec;
+        branchCurrents['s2'] = iSec;
+      } else if (comp.kind === 'transformer_ct') {
+        const s1VsIdx = vsourceIndex?.[`vs_${comp.id}_s1`];
+        const s2VsIdx = vsourceIndex?.[`vs_${comp.id}_s2`];
+        const iSec1 = s1VsIdx !== undefined && x[s1VsIdx] !== undefined ? x[s1VsIdx] : 0;
+        const iSec2 = s2VsIdx !== undefined && x[s2VsIdx] !== undefined ? x[s2VsIdx] : 0;
+        const n1 = comp.params.turnsRatio1 ?? (comp.params.turnsRatio ? comp.params.turnsRatio / 2 : 1.0);
+        const n2 = comp.params.turnsRatio2 ?? (comp.params.turnsRatio ? comp.params.turnsRatio / 2 : 1.0);
+        const iPri = n1 * iSec1 + n2 * iSec2;
+        branchCurrents['p1'] = iPri;
+        branchCurrents['p2'] = -iPri;
+        branchCurrents['s1'] = -iSec1;
+        branchCurrents['ct'] = iSec1 - iSec2;
+        branchCurrents['s2'] = iSec2;
       }
 
       comp.simState = {

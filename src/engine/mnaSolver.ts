@@ -248,6 +248,18 @@ export function solveMNA(
       const vsId = `vs_${comp.id}`;
       vsourceIndex[vsId] = n + voltageSources.length;
       voltageSources.push({ id: vsId, kind: comp.kind, pNode: ni, nNode: nj });
+    } else if (comp.kind === 'transformer') {
+      const vsId = `vs_${comp.id}_sec`;
+      vsourceIndex[vsId] = n + voltageSources.length;
+      voltageSources.push({ id: vsId, kind: 'transformer_sec', pNode: 0, nNode: 0 });
+    } else if (comp.kind === 'transformer_ct') {
+      const vsId1 = `vs_${comp.id}_s1`;
+      vsourceIndex[vsId1] = n + voltageSources.length;
+      voltageSources.push({ id: vsId1, kind: 'transformer_ct_s1', pNode: 0, nNode: 0 });
+
+      const vsId2 = `vs_${comp.id}_s2`;
+      vsourceIndex[vsId2] = n + voltageSources.length;
+      voltageSources.push({ id: vsId2, kind: 'transformer_ct_s2', pNode: 0, nNode: 0 });
     }
   }
 
@@ -329,6 +341,57 @@ export function solveMNA(
           const compId = comp.id;
           const Iprev = inductorCurrents[compId] ?? 0;
           stampCurrentSource(z, ni, nj, -Iprev);
+          break;
+        }
+        case 'transformer': {
+          const np1 = p('p1'), np2 = p('p2');
+          const ns1 = p('s1'), ns2 = p('s2');
+          const n = params.turnsRatio ?? 1.0;
+          const vsIdx = vsourceIndex[`vs_${comp.id}_sec`];
+
+          if (vsIdx !== undefined) {
+            // Secondary voltage constitutive relation: (Vs1 - Vs2) - n * (Vp1 - Vp2) = 0
+            if (ns1 > 0) { A[vsIdx][ns1 - 1] += 1; A[ns1 - 1][vsIdx] += 1; }
+            if (ns2 > 0) { A[vsIdx][ns2 - 1] -= 1; A[ns2 - 1][vsIdx] -= 1; }
+            if (np1 > 0) { A[vsIdx][np1 - 1] -= n; A[np1 - 1][vsIdx] -= n; }
+            if (np2 > 0) { A[vsIdx][np2 - 1] += n; A[np2 - 1][vsIdx] += n; }
+            z[vsIdx] = 0;
+          }
+
+          // Primary magnetizing conductance (10kΩ equivalent for DC/open-circuit stability)
+          const Rm = 1e4;
+          stampConductance(A, np1, np2, 1 / Rm);
+          break;
+        }
+        case 'transformer_ct': {
+          const np1 = p('p1'), np2 = p('p2');
+          const ns1 = p('s1'), nct = p('ct'), ns2 = p('s2');
+          const n1 = params.turnsRatio1 ?? (params.turnsRatio ? params.turnsRatio / 2 : 1.0);
+          const n2 = params.turnsRatio2 ?? (params.turnsRatio ? params.turnsRatio / 2 : 1.0);
+          const vsIdx1 = vsourceIndex[`vs_${comp.id}_s1`];
+          const vsIdx2 = vsourceIndex[`vs_${comp.id}_s2`];
+
+          if (vsIdx1 !== undefined) {
+            // Winding 1: (Vs1 - Vct) - n1 * (Vp1 - Vp2) = 0
+            if (ns1 > 0) { A[vsIdx1][ns1 - 1] += 1; A[ns1 - 1][vsIdx1] += 1; }
+            if (nct > 0) { A[vsIdx1][nct - 1] -= 1; A[nct - 1][vsIdx1] -= 1; }
+            if (np1 > 0) { A[vsIdx1][np1 - 1] -= n1; A[np1 - 1][vsIdx1] -= n1; }
+            if (np2 > 0) { A[vsIdx1][np2 - 1] += n1; A[np2 - 1][vsIdx1] += n1; }
+            z[vsIdx1] = 0;
+          }
+
+          if (vsIdx2 !== undefined) {
+            // Winding 2: (Vct - Vs2) - n2 * (Vp1 - Vp2) = 0
+            if (nct > 0) { A[vsIdx2][nct - 1] += 1; A[ns1 - 1][vsIdx2] += 0; /* s2 below */ A[nct - 1][vsIdx2] += 1; }
+            if (ns2 > 0) { A[vsIdx2][ns2 - 1] -= 1; A[ns2 - 1][vsIdx2] -= 1; }
+            if (np1 > 0) { A[vsIdx2][np1 - 1] -= n2; A[np1 - 1][vsIdx2] -= n2; }
+            if (np2 > 0) { A[vsIdx2][np2 - 1] += n2; A[np2 - 1][vsIdx2] += n2; }
+            z[vsIdx2] = 0;
+          }
+
+          // Primary magnetizing conductance (10kΩ equivalent)
+          const Rm = 1e4;
+          stampConductance(A, np1, np2, 1 / Rm);
           break;
         }
         case 'ground':
@@ -706,9 +769,23 @@ export function solveMNA(
         case 'ff_jk':
         case 'ff_sr':
         case 'counter_4bit':
-        case 'decoder_2to4': {
+        case 'decoder_2to4':
+        case 'decoder_3to8':
+        case 'decoder_bcd_to_7seg':
+        case 'mux_2to1':
+        case 'mux_4to1':
+        case 'mux_8to1':
+        case 'demux_1to2':
+        case 'demux_1to4':
+        case 'encoder_4to2':
+        case 'encoder_8to3': {
           // High-impedance CMOS pull-downs on all digital inputs (10 MΩ to GND)
-          ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'in', 'in0', 'in1', 'in2', 'in3', 'in4', 'in5', 'in6', 'in7', 'CLK', 'clk', 'CLR', 'clr', 'SET', 'set', 'PRE', 'pre', 'D', 'T', 'J', 'K', 'S', 'R', 'EN', 'en'].forEach((pin) => {
+          [
+            'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'in', 'IN', 'in0', 'in1', 'in2', 'in3', 'in4', 'in5', 'in6', 'in7',
+            'I0', 'I1', 'I2', 'I3', 'I4', 'I5', 'I6', 'I7', 'S', 'S0', 'S1', 'S2',
+            'D0', 'D1', 'D2', 'D3', 'D4', 'D5', 'D6', 'D7', 'A0', 'A1', 'A2',
+            'CLK', 'clk', 'CLR', 'clr', 'SET', 'set', 'PRE', 'pre', 'T', 'J', 'K', 'R', 'EN', 'en',
+          ].forEach((pin) => {
             const n_in = p(pin);
             if (n_in > 0) {
               stampConductance(A, n_in, 0, 1e-7); // 10 MΩ pull-down
@@ -716,7 +793,11 @@ export function solveMNA(
           });
 
           // CMOS Totem-Pole Output Drivers (50Ω source/sink)
-          ['out', 'Y', 'Q', 'Qbar', 'Y0', 'Y1', 'Y2', 'Y3'].forEach((pin) => {
+          [
+            'out', 'Y', 'Ybar', 'Q', 'Qbar', 'V',
+            'Y0', 'Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7',
+            'a', 'b', 'c', 'd', 'e', 'f', 'g',
+          ].forEach((pin) => {
             const n_out = p(pin);
             if (n_out > 0) {
               const G_out = 1 / 50; // 50 Ω output driver
@@ -843,6 +924,10 @@ export function solveMNA(
         const netNodeId = vs.id.replace('_hil_vs_', '');
         const V = hilOverrides[netNodeId] ?? 0;
         stampVoltageSource(A, z, vs.pNode, 0, vsIdx, V);
+        continue;
+      }
+
+      if (vs.kind === 'transformer_sec' || vs.kind === 'transformer_ct_s1' || vs.kind === 'transformer_ct_s2') {
         continue;
       }
 

@@ -522,6 +522,85 @@ export const ComponentInspector: React.FC = () => {
           </div>
         )}
 
+        {/* ── TRANSFORMER & CENTER-TAPPED TRANSFORMER ── */}
+        {(comp.kind === 'transformer' || comp.kind === 'transformer_ct') && (
+          <div className="space-y-4">
+            <div>
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400 mb-1">
+                <span>Turns Ratio (n = Ns / Np)</span>
+                <span className="font-mono text-cyan-400 font-bold">
+                  {(params.turnsRatio ?? (comp.kind === 'transformer_ct' ? 2.0 : 1.0)).toFixed(2)}x
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.05"
+                  min="0.01"
+                  max="100"
+                  value={params.turnsRatio ?? (comp.kind === 'transformer_ct' ? 2.0 : 1.0)}
+                  onChange={(e) => {
+                    const r = Math.max(0.01, parseFloat(e.target.value) || 1.0);
+                    updateComponentParams(comp.id, { turnsRatio: r, turnsRatio1: r / 2, turnsRatio2: r / 2 });
+                  }}
+                  className={`w-full px-3 py-1.5 rounded-lg border font-mono outline-none focus:border-cyan-500 ${
+                    isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                />
+              </div>
+            </div>
+
+            {/* Quick Ratio Presets */}
+            <div>
+              <span className="text-[10px] text-slate-500 block mb-1.5">Common Transformations</span>
+              <div className="grid grid-cols-3 gap-1.5 font-mono text-[11px]">
+                {[
+                  { label: '1:1 (Iso)', val: 1.0 },
+                  { label: '10:1 (Down)', val: 0.1 },
+                  { label: '1:10 (Up)', val: 10.0 },
+                  { label: '220V:12V', val: 12 / 220 },
+                  { label: '120V:12V', val: 12 / 120 },
+                  { label: '2:1 (CT)', val: 2.0 },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    onClick={() => updateComponentParams(comp.id, { turnsRatio: item.val, turnsRatio1: item.val / 2, turnsRatio2: item.val / 2 })}
+                    className={`py-1 rounded border transition ${
+                      Math.abs((params.turnsRatio ?? (comp.kind === 'transformer_ct' ? 2.0 : 1.0)) - item.val) < 0.001
+                        ? 'bg-cyan-500 text-white border-cyan-600 font-bold'
+                        : isDark
+                        ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                        : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Primary Inductance */}
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
+                Primary Inductance (Lp)
+              </label>
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="0.1"
+                  min="0.001"
+                  value={params.primaryInductance ?? 1.0}
+                  onChange={(e) => updateComponentParams(comp.id, { primaryInductance: Math.max(0.001, parseFloat(e.target.value) || 1.0) })}
+                  className={`w-full px-3 py-1.5 rounded-lg border font-mono outline-none focus:border-cyan-500 ${
+                    isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                />
+                <span className="font-mono text-cyan-500 font-bold">H</span>
+              </div>
+            </div>
+          </div>
+        )}
+
         {/* ── ARBITRARY FUNCTION GENERATOR & AC VOLTAGE SOURCE ── */}
         {(comp.kind === 'signal_generator' || comp.kind === 'ac_voltage') && (
           <div className="space-y-4">
@@ -1566,7 +1645,10 @@ export const ComponentInspector: React.FC = () => {
           comp.kind.startsWith('ff_') ||
           comp.kind.startsWith('latch_') ||
           comp.kind === 'counter_4bit' ||
-          comp.kind === 'decoder_2to4') && (
+          comp.kind.startsWith('mux_') ||
+          comp.kind.startsWith('demux_') ||
+          comp.kind.startsWith('encoder_') ||
+          comp.kind.startsWith('decoder_')) && (
           <div className="space-y-2 pt-2 border-t border-slate-800">
             <div className="flex items-center justify-between">
               <label className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">

@@ -47,7 +47,10 @@ export function validateCircuitTopology(netlist: Netlist): CircuitDiagnosticErro
       c.kind.startsWith('latch_') ||
       c.kind.startsWith('ff_') ||
       c.kind === 'counter_4bit' ||
-      c.kind === 'decoder_2to4' ||
+      c.kind.startsWith('mux_') ||
+      c.kind.startsWith('demux_') ||
+      c.kind.startsWith('encoder_') ||
+      c.kind.startsWith('decoder_') ||
       c.kind === 'logic_analyzer' ||
       c.kind === 'oscilloscope' ||
       c.kind === 'hil_ingress' ||
@@ -84,7 +87,10 @@ export function validateCircuitTopology(netlist: Netlist): CircuitDiagnosticErro
       comp.kind.startsWith('latch_') ||
       comp.kind.startsWith('ff_') ||
       comp.kind === 'counter_4bit' ||
-      comp.kind === 'decoder_2to4' ||
+      comp.kind.startsWith('mux_') ||
+      comp.kind.startsWith('demux_') ||
+      comp.kind.startsWith('encoder_') ||
+      comp.kind.startsWith('decoder_') ||
       comp.kind === 'logic_analyzer' ||
       comp.kind === 'oscilloscope' ||
       comp.kind === 'hil_ingress' ||

@@ -5,6 +5,7 @@
 export type ComponentKind =
   // Passives & Wiring
   | 'resistor' | 'capacitor' | 'inductor' | 'ground'
+  | 'transformer' | 'transformer_ct'
   // Sources
   | 'dc_voltage' | 'ac_voltage' | 'current_source'
   // Semiconductors & ICs
@@ -17,7 +18,12 @@ export type ComponentKind =
   // Digital Storage & Flip-Flops
   | 'latch_sr' | 'latch_d' | 'latch_jk'
   | 'ff_d' | 'ff_t' | 'ff_jk' | 'ff_sr'
-  | 'counter_4bit' | 'decoder_2to4'
+  | 'counter_4bit'
+  // Digital Combinational (MUX, DEMUX, Encoders, Decoders)
+  | 'mux_2to1' | 'mux_4to1' | 'mux_8to1'
+  | 'demux_1to2' | 'demux_1to4'
+  | 'encoder_4to2' | 'encoder_8to3'
+  | 'decoder_2to4' | 'decoder_3to8' | 'decoder_bcd_to_7seg'
   // Digital I/O & Clock
   | 'clock_source' | 'digital_input' | 'digital_output'
   // Virtual Instruments & Output Transducers
@@ -83,6 +89,14 @@ export interface ComponentParams {
   gbw?: number;
   vcc?: number;
   vee?: number;
+  // Transformers
+  turnsRatio?: number;
+  turnsRatio1?: number;
+  turnsRatio2?: number;
+  primaryInductance?: number;
+  coupling?: number;
+  primaryResistance?: number;
+  secondaryResistance?: number;
   rout?: number;
   timerState?: number;
   inputCount?: number;
