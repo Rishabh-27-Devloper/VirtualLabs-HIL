@@ -213,15 +213,6 @@ export function solveMNA(
 
   // 1. Enumerate non-ground nodes
   const allNetIds = Object.keys(netNodes);
-  let groundExists = allNetIds.some((id) => netNodes[id].isGround);
-
-  // Auto-reference if no ground exists
-  if (!groundExists && allNetIds.length > 0) {
-    const autoGndId = allNetIds[0];
-    netNodes[autoGndId].isGround = true;
-    groundExists = true;
-  }
-
   const nodeIds = allNetIds.filter((id) => !netNodes[id].isGround);
   const nodeIndex: Record<string, number> = {};
   nodeIds.forEach((id, i) => { nodeIndex[id] = i + 1; });

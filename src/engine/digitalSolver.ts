@@ -115,15 +115,16 @@ export function solveDigitalComponent(
   const { kind, id } = comp;
 
   // Resolve defaults for unconnected or hi-Z pins (from comp.params.pinDefaults or smart standards)
+  const rawInputs = inputs;
   const pinDefaults = comp.params.pinDefaults || {};
   const getPinVal = (pinName: string): LogicLevel => {
     // 1. Direct wire input
-    if (inputs[pinName] !== undefined && inputs[pinName] !== 'Z') {
-      return inputs[pinName];
+    if (rawInputs[pinName] !== undefined && rawInputs[pinName] !== 'Z') {
+      return rawInputs[pinName];
     }
     // 2. Case-insensitive lookup in wire inputs
     const lower = pinName.toLowerCase();
-    for (const [k, v] of Object.entries(inputs)) {
+    for (const [k, v] of Object.entries(rawInputs)) {
       if (k.toLowerCase() === lower && v !== undefined && v !== 'Z') {
         return v;
       }
@@ -145,7 +146,7 @@ export function solveDigitalComponent(
     return 0;
   };
 
-  const resolvedInputs = new Proxy(inputs, {
+  const resolvedInputs = new Proxy(rawInputs, {
     get(target, prop: string) {
       if (typeof prop !== 'string') return Reflect.get(target, prop);
       return getPinVal(prop);

@@ -481,7 +481,17 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
         })()}
         {kind === 'digital_output' && (() => {
           const logicState = compSimState?.logicState;
-          const inVal = logicState?.['in'] ?? logicState?.['display'] ?? 'Z';
+          const vIn = compSimState?.nodeVoltages?.['in'];
+          const inVal =
+            logicState?.['in'] !== undefined
+              ? logicState['in']
+              : logicState?.['display'] !== undefined
+              ? logicState['display']
+              : vIn !== undefined && vIn >= 2.0
+              ? 1
+              : vIn !== undefined && vIn <= 0.8 && vIn >= -0.5
+              ? 0
+              : 'Z';
           const isHigh = inVal === 1;
           const isLow = inVal === 0;
           const isX = inVal === 'X';
@@ -2040,6 +2050,8 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                   ? `${pin.label} (Int ${params.vcc >= 0 ? '+' : ''}${params.vcc}V)`
                   : kind === 'opamp' && pin.id === 'vee' && params.vee !== undefined && params.vee !== null
                   ? `${pin.label} (Int ${params.vee >= 0 ? '+' : ''}${params.vee}V)`
+                  : isDigital && isPinConnected && compSimState?.logicState?.[pin.id] !== undefined
+                  ? `${pin.label}=${compSimState.logicState[pin.id]}`
                   : pin.label}
               </span>
 

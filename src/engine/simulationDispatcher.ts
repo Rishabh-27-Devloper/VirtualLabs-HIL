@@ -97,6 +97,7 @@ export class SimulationDispatcher {
     this.onPerformanceModeChange = onPerformanceModeChange ?? null;
     this.state = this._makeInitialState();
     this._buildWireMap();
+    this._evaluateStaticLogic();
   }
 
   updateNetlist(netlist: Netlist) {
@@ -104,6 +105,10 @@ export class SimulationDispatcher {
     this.hasScopeComponents = Object.values(netlist.components).some((c) => c.kind === 'oscilloscope');
     this._buildWireMap();
     this._resetProbes();
+    if (this.state.status === 'stopped' || this.state.status === 'paused') {
+      this._evaluateStaticLogic();
+      this._notifyUpdate();
+    }
   }
 
   setRecordingProbes(enabled: boolean) {
@@ -574,11 +579,82 @@ export class SimulationDispatcher {
     });
   }
 
+  private _evaluateStaticLogic() {
+    const config = this.config;
+    // 1. Digital inputs & clock default state
+    for (const comp of Object.values(this.netlist.components)) {
+      if (comp.kind === 'digital_input') {
+        const val = (comp.params.logicState ?? 0) as LogicLevel;
+        if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
+        comp.simState.logicState = { out: val };
+        const netId = this.wireMap.get(`${comp.id}:out`);
+        if (netId) {
+          this.netLogic[netId] = val;
+        }
+      } else if (comp.kind === 'clock_source') {
+        if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
+        comp.simState.logicState = { out: 0 };
+        const netId = this.wireMap.get(`${comp.id}:out`);
+        if (netId) {
+          this.netLogic[netId] = 0;
+        }
+      }
+    }
+
+    // 2. Multi-pass propagation through digital gate and storage network
+    const digitalCount = Object.values(this.netlist.components).filter(c => isDigitalComponent(c.kind)).length;
+    if (digitalCount > 0) {
+      for (let pass = 0; pass < 6; pass++) {
+        this.netLogic = propagateDigitalNetwork(
+          this.netlist.components,
+          this.wireMap,
+          this.netLogic,
+          config,
+          false,
+        );
+      }
+    }
+
+    // 3. Update each component's local simState and componentStates snapshot
+    const compStates: Record<string, ComponentSimState> = {};
+    for (const comp of Object.values(this.netlist.components)) {
+      const meta = COMPONENT_REGISTRY[comp.kind];
+      if (isDigitalComponent(comp.kind)) {
+        if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
+        const compLogic: Record<string, LogicLevel> = {};
+        if (meta) {
+          for (const pin of meta.pins) {
+            const netId = this.wireMap.get(`${comp.id}:${pin.id}`);
+            if (netId) {
+              compLogic[pin.id] = this.netLogic[netId] ?? 0;
+            } else {
+              const pinDef = comp.params.pinDefaults?.[pin.id];
+              if (pinDef !== undefined) {
+                compLogic[pin.id] = pinDef as LogicLevel;
+              }
+            }
+          }
+        }
+        comp.simState.logicState = compLogic;
+      }
+
+      if (comp.simState) {
+        compStates[comp.id] = {
+          nodeVoltages: { ...comp.simState.nodeVoltages },
+          nodeRmsVoltages: { ...comp.simState.nodeRmsVoltages },
+          branchCurrents: { ...comp.simState.branchCurrents },
+          logicState: { ...comp.simState.logicState },
+        };
+      }
+    }
+    this.state.componentStates = compStates;
+  }
+
   private _step(dt: number, hilOverrides: Record<string, number>, isFinalSubStep = true): boolean {
     const t = this.state.currentTime;
     const config = this.config;
 
-    // Update clock_source logic states based on simulation time
+    // 1. Update digital sources (clock_source & digital_input) logic states
     for (const comp of Object.values(this.netlist.components)) {
       if (comp.kind === 'clock_source') {
         const period = comp.params.pulsePeriod ?? 0.001;
@@ -588,9 +664,56 @@ export class SimulationDispatcher {
         if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
         if (!comp.simState.logicState) comp.simState.logicState = {};
         comp.simState.logicState['out'] = isHigh ? 1 : 0;
+        const netId = this.wireMap.get(`${comp.id}:out`);
+        if (netId) this.netLogic[netId] = isHigh ? 1 : 0;
+      } else if (comp.kind === 'digital_input') {
+        const logicVal = (comp.params.logicState ?? 0) as LogicLevel;
+        if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
+        if (!comp.simState.logicState) comp.simState.logicState = {};
+        comp.simState.logicState['out'] = logicVal === 1 ? 1 : 0;
+        const netId = this.wireMap.get(`${comp.id}:out`);
+        if (netId) this.netLogic[netId] = logicVal === 1 ? 1 : 0;
       }
     }
 
+    // 2. Pre-MNA Digital Network Propagation so gates have current logic states stamped into matrix
+    const digitalCount = Object.values(this.netlist.components).filter(c => isDigitalComponent(c.kind)).length;
+    if (digitalCount > 0) {
+      for (let pass = 0; pass < 3; pass++) {
+        this.netLogic = propagateDigitalNetwork(
+          this.netlist.components,
+          this.wireMap,
+          this.netLogic,
+          config,
+          false,
+        );
+      }
+
+      // Sync comp.simState.logicState immediately so MNA stamps have the fresh logic levels
+      for (const comp of Object.values(this.netlist.components)) {
+        if (isDigitalComponent(comp.kind)) {
+          if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
+          const compLogic: Record<string, LogicLevel> = {};
+          const meta = COMPONENT_REGISTRY[comp.kind];
+          if (meta) {
+            for (const pin of meta.pins) {
+              const netId = this.wireMap.get(`${comp.id}:${pin.id}`);
+              if (netId) {
+                compLogic[pin.id] = this.netLogic[netId] ?? 0;
+              } else {
+                const pinDef = comp.params.pinDefaults?.[pin.id];
+                if (pinDef !== undefined) {
+                  compLogic[pin.id] = pinDef as LogicLevel;
+                }
+              }
+            }
+          }
+          comp.simState.logicState = compLogic;
+        }
+      }
+    }
+
+    // 3. Solve MNA analog domain
     let mnaSolution: { x: number[]; nodeIndex: Record<string, number>; vsourceIndex: Record<string, number> } | null = null;
     try {
       mnaSolution = solveMNA(
@@ -627,17 +750,16 @@ export class SimulationDispatcher {
       }
     }
 
-    // ─── Digital Domain Evaluation ───
-    const digitalCount = Object.values(this.netlist.components).filter(c => isDigitalComponent(c.kind)).length;
+    // 4. Feed analog voltages back into digital netLogic if net is not already driven by digital output
     if (digitalCount > 0) {
-      for (let pass = 0; pass < 3; pass++) {
-        this.netLogic = propagateDigitalNetwork(
-          this.netlist.components,
-          this.wireMap,
-          this.netLogic,
-          config,
-          false,
-        );
+      for (const [netId] of Object.entries(this.netlist.netNodes)) {
+        const idx = nodeIndex[netId];
+        if (idx !== undefined && idx > 0) {
+          const v = x[idx - 1] ?? 0;
+          if (this.netLogic[netId] === undefined) {
+            this.netLogic[netId] = voltageToLogic(v, config);
+          }
+        }
       }
     }
 
