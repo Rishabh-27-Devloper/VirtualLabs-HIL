@@ -102,6 +102,10 @@ export interface CircuitState {
   setAnalogMarker: (componentId: string, marker: { label: string; variableKey: string } | null) => void;
   showAICircuitModal: boolean;
   setShowAICircuitModal: (show: boolean) => void;
+  showPresetsModal: boolean;
+  setShowPresetsModal: (show: boolean) => void;
+  showDocumentationModal: boolean;
+  setShowDocumentationModal: (show: boolean) => void;
   loadGeneratedCircuit: (spec: any, appendMode?: boolean) => void;
   updateScopeSettings: (settings: Partial<OscilloscopeSettings>) => void;
   updateLogicSettings: (settings: Partial<LogicAnalyzerSettings>) => void;
@@ -934,6 +938,10 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
     },
     showAICircuitModal: false,
     setShowAICircuitModal: (show: boolean) => set({ showAICircuitModal: show }),
+    showPresetsModal: false,
+    setShowPresetsModal: (show: boolean) => set({ showPresetsModal: show }),
+    showDocumentationModal: false,
+    setShowDocumentationModal: (show: boolean) => set({ showDocumentationModal: show }),
 
     loadGeneratedCircuit: (spec: any, appendMode: boolean = false) => {
       pushSnapshot();

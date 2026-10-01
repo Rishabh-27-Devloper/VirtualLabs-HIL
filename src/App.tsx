@@ -13,6 +13,8 @@ import { SignalGeneratorModal } from '@/components/instruments/SignalGeneratorMo
 import { HILBridgeBar } from '@/components/hil/HILBridgeBar';
 import { DebugConsole } from '@/components/debugger/DebugConsole';
 import { CircuitErrorModal } from '@/components/modals/CircuitErrorModal';
+import { PresetsModal } from '@/components/modals/PresetsModal';
+import { DocumentationModal } from '@/components/modals/DocumentationModal';
 import { SplashScreen } from '@/components/common/SplashScreen';
 import { MobileBottomBar } from '@/components/common/MobileBottomBar';
 import { useCircuitStore } from '@/store/circuitStore';
@@ -117,6 +119,12 @@ export function App() {
 
       {/* Circuit Electrical Rules Check Diagnostic Error Modal */}
       <CircuitErrorModal />
+
+      {/* Standard Laboratory Presets & Interactive Tutorials Modal */}
+      <PresetsModal />
+
+      {/* Interactive User Manual & Documentation Modal */}
+      <DocumentationModal />
 
       {/* Bottom Collapsible Debugging & Solver Log Console */}
       <DebugConsole />

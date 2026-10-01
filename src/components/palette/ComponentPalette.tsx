@@ -8,7 +8,7 @@ import { useCircuitStore } from '@/store/circuitStore';
 import type { ComponentKind } from '@/types/circuit';
 import {
   Search, Gauge, Zap, Cpu, Activity, Sliders, Radio,
-  ChevronDown, ChevronRight, Plus, X, Box,
+  ChevronDown, ChevronRight, Plus, X, Box, FlaskConical,
 } from 'lucide-react';
 
 export const ComponentPalette: React.FC = () => {
@@ -17,6 +17,7 @@ export const ComponentPalette: React.FC = () => {
   const addComponent = useCircuitStore((s) => s.addComponent);
   const showPalette = useCircuitStore((s) => s.showPalette);
   const setShowPalette = useCircuitStore((s) => s.setShowPalette);
+  const setShowPresetsModal = useCircuitStore((s) => s.setShowPresetsModal);
   const customComponents = useCircuitStore((s) => s.customComponents);
   const setShowCustomComponentModal = useCircuitStore((s) => s.setShowCustomComponentModal);
   const theme = useCircuitStore((s) => s.theme);
@@ -81,21 +82,40 @@ export const ComponentPalette: React.FC = () => {
               <X className="w-4 h-4" />
             </button>
           </div>
-        <div className="relative">
-          <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
-          <input
-            type="text"
-            placeholder="Search parts, gates, sensors..."
-            value={searchTerm}
-            onChange={(e) => setSearchTerm(e.target.value)}
-            className={`w-full pl-8 pr-3 py-1.5 border rounded-md text-xs placeholder-slate-400 focus:outline-none focus:border-cyan-500 transition ${
+          {/* Lab Presets & Tutorials Launcher */}
+          <button
+            onClick={() => setShowPresetsModal(true)}
+            className={`w-full flex items-center justify-between px-2.5 py-2 rounded-lg border text-xs font-semibold shadow-sm transition group ${
               isDark
-                ? 'bg-slate-900 border-slate-750 text-slate-100'
-                : 'bg-white border-slate-300 text-slate-900 shadow-inner'
+                ? 'bg-gradient-to-r from-cyan-950/70 via-blue-950/60 to-indigo-950/70 hover:from-cyan-900/80 hover:to-indigo-900/80 border-cyan-700/60 text-cyan-200'
+                : 'bg-gradient-to-r from-cyan-100 via-blue-50 to-indigo-100 hover:from-cyan-200 hover:to-indigo-200 border-cyan-300 text-cyan-900'
             }`}
-          />
+            title="Open standard laboratory experiments, tutorial guides, and pre-wired circuits"
+          >
+            <div className="flex items-center gap-2">
+              <FlaskConical className="w-4 h-4 text-cyan-400 group-hover:scale-110 transition-transform" />
+              <span>Lab Presets & Tutorials</span>
+            </div>
+            <span className="text-[10px] font-mono px-1.5 py-0.2 rounded bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 font-bold">
+              23 Labs
+            </span>
+          </button>
+
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-2.5 text-slate-400" />
+            <input
+              type="text"
+              placeholder="Search parts, gates, sensors..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className={`w-full pl-8 pr-3 py-1.5 border rounded-md text-xs placeholder-slate-400 focus:outline-none focus:border-cyan-500 transition ${
+                isDark
+                  ? 'bg-slate-900 border-slate-750 text-slate-100'
+                  : 'bg-white border-slate-300 text-slate-900 shadow-inner'
+              }`}
+            />
+          </div>
         </div>
-      </div>
 
       {/* ── Category Tree ── */}
       <div className="flex-1 overflow-y-auto p-2 space-y-2 custom-scrollbar">

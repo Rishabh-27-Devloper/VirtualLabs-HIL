@@ -50,6 +50,8 @@ export const Navbar: React.FC = () => {
   const setShowAICircuitModal = useCircuitStore((s) => s.setShowAICircuitModal);
   const showCustomComponentModal = useCircuitStore((s) => s.showCustomComponentModal);
   const setShowCustomComponentModal = useCircuitStore((s) => s.setShowCustomComponentModal);
+  const setShowDocumentationModal = useCircuitStore((s) => s.setShowDocumentationModal);
+  const setShowPresetsModal = useCircuitStore((s) => s.setShowPresetsModal);
   const components = useCircuitStore((s) => s.components);
   const edges = useCircuitStore((s) => s.edges);
   const loadPreset = useCircuitStore((s) => s.loadPreset);
@@ -92,19 +94,7 @@ export const Navbar: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [undo, redo]);
 
-  const [isPresetsOpen, setIsPresetsOpen] = useState(false);
-  const presetsRef = React.useRef<HTMLDivElement>(null);
 
-  // Close Presets dropdown on outside click
-  useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (presetsRef.current && !presetsRef.current.contains(event.target as Node)) {
-        setIsPresetsOpen(false);
-      }
-    }
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
 
   return (
     <>
@@ -432,85 +422,19 @@ export const Navbar: React.FC = () => {
             <FolderOpen className="w-3.5 h-3.5" /> Save/Load
           </button>
 
-          <div className="relative" ref={presetsRef}>
-            <button
-              onClick={() => setIsPresetsOpen(!isPresetsOpen)}
-              className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-semibold shadow-sm transition ${
-                isPresetsOpen
-                  ? isDark
-                    ? 'bg-cyan-950 text-cyan-300 border-cyan-700'
-                    : 'bg-cyan-100 text-cyan-900 border-cyan-400'
-                  : isDark
-                  ? 'bg-slate-900 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white'
-                  : 'bg-slate-100 text-slate-700 border-slate-300 hover:bg-slate-200'
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5 text-cyan-500" />
-              <span>Presets</span>
-            </button>
-
-            {isPresetsOpen && (
-              <div
-                className={`absolute right-0 top-full mt-1.5 w-64 border rounded-xl shadow-2xl p-1.5 z-50 animate-in fade-in zoom-in-95 duration-100 ${
-                  isDark ? 'bg-slate-900/98 border-slate-700 text-slate-200 backdrop-blur-md' : 'bg-white border-slate-200 shadow-2xl text-slate-800'
-                }`}
-              >
-                <div className="px-2 py-1 text-[10px] font-mono uppercase tracking-wider text-slate-400 border-b border-slate-800/40 mb-1">
-                  Standard Lab Experiments
-                </div>
-                <button
-                  onClick={() => {
-                    loadPreset('bjt_small_signal_amp');
-                    setIsPresetsOpen(false);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-cyan-500/15 hover:text-cyan-400 transition flex flex-col group"
-                >
-                  <span className="font-semibold text-slate-200 group-hover:text-cyan-400">⚡ BJT Small Signal Amplifier</span>
-                  <span className="text-[10px] text-slate-400 font-mono">AC Amp + Cin/Cout + Dual Scope</span>
-                </button>
-                <button
-                  onClick={() => {
-                    loadPreset('full_adder');
-                    setIsPresetsOpen(false);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-cyan-500/15 hover:text-cyan-400 transition flex flex-col group"
-                >
-                  <span className="font-semibold text-slate-200 group-hover:text-cyan-400">🧮 Full Adder (3-Input Logic)</span>
-                  <span className="text-[10px] text-slate-400 font-mono">XOR + AND + OR + SUM/Cout LEDs</span>
-                </button>
-                <button
-                  onClick={() => {
-                    loadPreset('full_wave_rectifier_cap');
-                    setIsPresetsOpen(false);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-cyan-500/15 hover:text-cyan-400 transition flex flex-col group"
-                >
-                  <span className="font-semibold text-slate-200 group-hover:text-cyan-400">〰️ Full Wave Rectifier + Cap</span>
-                  <span className="text-[10px] text-slate-400 font-mono">4-Diode Bridge + Smoothing Filter</span>
-                </button>
-                <button
-                  onClick={() => {
-                    loadPreset('full_wave_rectifier');
-                    setIsPresetsOpen(false);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-cyan-500/15 hover:text-cyan-400 transition flex flex-col group"
-                >
-                  <span className="font-semibold text-slate-200 group-hover:text-cyan-400">⚡ Full Wave Bridge Rectifier</span>
-                  <span className="text-[10px] text-slate-400 font-mono">4-Diode Unfiltered Pulsating DC</span>
-                </button>
-                <button
-                  onClick={() => {
-                    loadPreset('bjt_dc_bias');
-                    setIsPresetsOpen(false);
-                  }}
-                  className="w-full text-left px-2.5 py-1.5 rounded-lg text-xs hover:bg-cyan-500/15 hover:text-cyan-400 transition flex flex-col group"
-                >
-                  <span className="font-semibold text-slate-200 group-hover:text-cyan-400">🔌 BJT Transistor Circuit (DC Bias)</span>
-                  <span className="text-[10px] text-slate-400 font-mono">Q-point Characterization + Meters</span>
-                </button>
-              </div>
-            )}
-          </div>
+          {/* Documentation & User Manual Button */}
+          <button
+            onClick={() => setShowDocumentationModal(true)}
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded border text-xs font-semibold shadow-sm transition ${
+              isDark
+                ? 'bg-slate-900 text-cyan-300 border-cyan-800/80 hover:bg-slate-800 hover:border-cyan-500'
+                : 'bg-white text-cyan-800 border-cyan-300 hover:bg-cyan-50'
+            }`}
+            title="Open VirtualLab User Manual & Comprehensive Documentation"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-cyan-500" />
+            <span>Manual</span>
+          </button>
         </div>
 
         {/* ── Mobile/Tablet Controls (< 1024px) ── */}
@@ -755,13 +679,13 @@ export const Navbar: React.FC = () => {
 
                 <button
                   onClick={() => {
-                    loadPreset('starter_rlc');
+                    setShowDocumentationModal(true);
                     setIsMobileMenuOpen(false);
                   }}
-                  className="py-2 px-2 rounded-xl bg-purple-950/60 text-purple-300 border border-purple-800 flex items-center justify-center gap-1"
+                  className="py-2 px-2 rounded-xl bg-cyan-950/60 text-cyan-300 border border-cyan-800 flex items-center justify-center gap-1"
                 >
                   <BookOpen className="w-3.5 h-3.5" />
-                  <span>RLC Demo</span>
+                  <span>Manual</span>
                 </button>
               </div>
             </div>
