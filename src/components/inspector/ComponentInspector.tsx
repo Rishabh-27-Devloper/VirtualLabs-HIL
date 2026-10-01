@@ -690,7 +690,7 @@ export const ComponentInspector: React.FC = () => {
               <WaveformPreviewCanvas
                 waveform={(params.waveform as WaveformType) || 'sine'}
                 amplitude={params.voltage ?? params.amplitude ?? 5.0}
-                frequency={params.frequency ?? 60}
+                frequency={params.frequency ?? 10}
                 offset={params.offset ?? 0}
                 dutyCycle={params.dutyCycle ?? 50}
                 phase={params.phase ?? 0}
@@ -732,7 +732,7 @@ export const ComponentInspector: React.FC = () => {
                 <span>Frequency</span>
                 <span className="font-mono text-purple-400 font-bold">
                   {(() => {
-                    const f = params.frequency ?? 60;
+                    const f = params.frequency ?? 10;
                     return f >= 1000000
                       ? `${(f / 1000000).toFixed(2)} MHz`
                       : f >= 1000
@@ -746,12 +746,12 @@ export const ComponentInspector: React.FC = () => {
                   type="number"
                   min="0.1"
                   step="1"
-                  value={params.frequency ?? 60}
+                  value={params.frequency ?? 10}
                   onChange={(e) =>
                     updateComponentParams(comp.id, { frequency: Math.max(0.1, parseFloat(e.target.value) || 1) })
                   }
                   className={`w-full px-3 py-1.5 rounded-lg border font-mono text-sm outline-none focus:border-purple-500 ${
-                    isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
+                    isDark ? 'bg-slate-900 border-slate-755 text-white' : 'bg-white border-slate-300 text-slate-900'
                   }`}
                 />
                 <span className="font-mono text-purple-400 font-bold text-xs">Hz</span>
@@ -764,7 +764,7 @@ export const ComponentInspector: React.FC = () => {
                     type="button"
                     onClick={() => updateComponentParams(comp.id, { frequency: f })}
                     className={`py-1 rounded border text-center transition ${
-                      (params.frequency ?? 60) === f
+                      (params.frequency ?? 10) === f
                         ? 'bg-purple-900/60 text-purple-200 border-purple-500 font-bold'
                         : isDark
                         ? 'bg-slate-900/80 border-slate-800 text-slate-400 hover:text-slate-200'

@@ -48,7 +48,7 @@ To obtain clean, mathematically accurate circuit layouts, follow these guideline
 
 ### Guideline 1: Specify Excitation & Power
 Explicitly name your voltage source types and operating values:
-> *"Design a common-emitter amplifier with 10V DC VCC, Ground, and a 60Hz 50mV AC voltage source."*
+> *"Design a common-emitter amplifier with 10V DC VCC, Ground, and a 10Hz 50mV AC voltage source."*
 
 ### Guideline 2: Specify Target Component Values or Functions
 > *"Use an NPN transistor with beta=100, collector resistor 1kΩ, base resistor 180kΩ, and 10µF coupling capacitors."*
@@ -62,7 +62,7 @@ Explicitly name your voltage source types and operating values:
 
 ### 1. Center-Tapped Full-Wave Rectifier
 ```
-Create a full-wave rectifier using a center-tapped transformer (transformer_ct) with turns ratio 1.0, driven by a 60Hz 12V AC voltage source. Connect two diodes (diode) to the secondary terminals, tie the cathodes to a 100µF capacitor and 1kΩ load resistor, connect the center tap to Ground, and add an oscilloscope probe across the load.
+Create a full-wave rectifier using a center-tapped transformer (transformer_ct) with turns ratio 1.0, driven by a 10Hz 12V AC voltage source. Connect two diodes (diode) to the secondary terminals, tie the cathodes to a 100µF capacitor and 1kΩ load resistor, connect the center tap to Ground, and add an oscilloscope probe across the load.
 ```
 
 ### 2. 4:1 Multiplexer Data Selector
@@ -77,7 +77,7 @@ Build a BCD to 7-segment decoder circuit using a decoder_bcd_to_7seg IC. Wire fo
 
 ### 4. Op-Amp Inverting Amplifier
 ```
-Create an inverting amplifier using an opamp with internal ±15V rails. Connect a 10kΩ resistor Rin to the inverting input, a 50kΩ resistor Rf in negative feedback between output and inverting input, ground the non-inverting input, drive Rin with a 1V 60Hz AC voltage source, and place oscilloscope probes at input and output.
+Create an inverting amplifier using an opamp with internal ±15V rails. Connect a 10kΩ resistor Rin to the inverting input, a 50kΩ resistor Rf in negative feedback between output and inverting input, ground the non-inverting input, drive Rin with a 1V 10Hz AC voltage source, and place oscilloscope probes at input and output.
 ```
 
 ### 5. 4-Bit Binary Ripple Counter

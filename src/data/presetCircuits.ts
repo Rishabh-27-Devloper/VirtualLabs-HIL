@@ -44,7 +44,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "|H(j\\omega)| = \\frac{1}{\\sqrt{1 + (\\omega R C)^2}}",
         "\\phi = -\\arctan(\\omega R C)"
       ],
-      "expectedResults": "Vin = 5Vpk at 60Hz produces Vout ≈ 4.68Vpk with ~20.6° phase lag. Sweeping to 1kHz drops Vout to <0.8Vpk.",
+      "expectedResults": "Vin = 5Vpk at 10Hz produces clean Vout ≈ 4.99Vpk with minimal phase lag (-3.6°). Sweeping to 1kHz drops Vout to <0.8Vpk.",
       "suggestedExperiments": [
         "Set frequency to 159 Hz to verify output drops to 70.7% (3.53V).",
         "Test square wave input to observe exponential RC integration."
@@ -55,10 +55,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_source": {
           "id": "ac_source",
           "kind": "ac_voltage",
-          "label": "AC Source (5V 60Hz)",
+          "label": "AC Source (5V 10Hz)",
           "params": {
             "voltage": 5,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 5,
             "waveform": "sine"
           }
@@ -116,10 +116,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_source",
             "kind": "ac_voltage",
-            "label": "AC Source (5V 60Hz)",
+            "label": "AC Source (5V 10Hz)",
             "params": {
               "voltage": 5,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 5,
               "waveform": "sine"
             }
@@ -309,7 +309,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "|H(j\\omega)| = \\frac{\\omega R C}{\\sqrt{1 + (\\omega R C)^2}}",
         "\\phi = 90^\\circ - \\arctan(\\omega R C)"
       ],
-      "expectedResults": "At 60 Hz, Vout is attenuated to ~1.76 Vpk with +69.4° phase lead. At 1 kHz, Vout reaches 4.93 Vpk.",
+      "expectedResults": "At 10 Hz (well below cutoff 159 Hz), Vout is heavily attenuated to ~0.31 Vpk with +86.4° phase lead. At 1 kHz, Vout passes with full 4.93 Vpk amplitude.",
       "suggestedExperiments": [
         "Observe the phase lead on the oscilloscope.",
         "Add a DC offset to the AC voltage source and verify Vout has 0V DC offset."
@@ -320,10 +320,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_source": {
           "id": "ac_source",
           "kind": "ac_voltage",
-          "label": "AC Source (5V 60Hz)",
+          "label": "AC Source (5V 10Hz)",
           "params": {
             "voltage": 5,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 5,
             "waveform": "sine"
           }
@@ -381,10 +381,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_source",
             "kind": "ac_voltage",
-            "label": "AC Source (5V 60Hz)",
+            "label": "AC Source (5V 10Hz)",
             "params": {
               "voltage": 5,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 5,
               "waveform": "sine"
             }
@@ -584,10 +584,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_source": {
           "id": "ac_source",
           "kind": "ac_voltage",
-          "label": "Square Wave (5V 60Hz)",
+          "label": "Square Wave (5V 10Hz)",
           "params": {
             "voltage": 5,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 5,
             "waveform": "square",
             "offset": 2.5
@@ -646,10 +646,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_source",
             "kind": "ac_voltage",
-            "label": "Square Wave (5V 60Hz)",
+            "label": "Square Wave (5V 10Hz)",
             "params": {
               "voltage": 5,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 5,
               "waveform": "square",
               "offset": 2.5
@@ -849,10 +849,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_source": {
           "id": "ac_source",
           "kind": "ac_voltage",
-          "label": "AC Input (5V 60Hz)",
+          "label": "AC Input (5V 10Hz)",
           "params": {
             "voltage": 5,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 5,
             "waveform": "sine"
           }
@@ -917,10 +917,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_source",
             "kind": "ac_voltage",
-            "label": "AC Input (5V 60Hz)",
+            "label": "AC Input (5V 10Hz)",
             "params": {
               "voltage": 5,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 5,
               "waveform": "sine"
             }
@@ -1155,10 +1155,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_source": {
           "id": "ac_source",
           "kind": "ac_voltage",
-          "label": "AC Source (5Vpk 60Hz)",
+          "label": "AC Source (5Vpk 10Hz)",
           "params": {
             "voltage": 5,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 5,
             "waveform": "sine"
           }
@@ -1224,10 +1224,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_source",
             "kind": "ac_voltage",
-            "label": "AC Source (5Vpk 60Hz)",
+            "label": "AC Source (5Vpk 10Hz)",
             "params": {
               "voltage": 5,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 5,
               "waveform": "sine"
             }
@@ -1699,7 +1699,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
     "id": "full_wave_rectifier",
     "name": "Full Wave Bridge Rectifier (Unfiltered)",
     "category": "power",
-    "description": "4-diode Graetz bridge rectifier converting alternating AC voltage into pulsating DC with double the fundamental frequency (120 Hz).",
+    "description": "4-diode Graetz bridge rectifier converting alternating AC voltage into pulsating DC with double the fundamental frequency (20 Hz).",
     "difficulty": "Beginner",
     "tags": [
       "Power",
@@ -1710,9 +1710,9 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
       "overview": "Converts both positive and negative AC half-cycles into unidirectional pulsating DC current through load resistor RL.",
       "formulas": [
         "V_{peak, out} = V_{peak, in} - 2V_f \\approx 5\\text{V} - 1.4\\text{V} = 3.6\\text{ V}",
-        "f_{ripple} = 2 \\times f_{in} = 2 \\times 60\\text{Hz} = 120\\text{ Hz}"
+        "f_{ripple} = 2 \\times f_{in} = 2 \\times 10\\text{Hz} = 20\\text{ Hz}"
       ],
-      "expectedResults": "Oscilloscope CH1 shows pure 60Hz AC sine wave. CH2 shows unipolar 120Hz pulsating DC arches peaking at ~3.6V.",
+      "expectedResults": "Oscilloscope CH1 shows pure 10Hz AC sine wave. CH2 shows unipolar 20Hz pulsating DC arches peaking at ~3.6V.",
       "suggestedExperiments": [
         "Connect a 100µF capacitor in parallel with RL to observe smoothing ripple voltage."
       ]
@@ -1725,7 +1725,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "label": "AC Voltage Source",
           "params": {
             "voltage": 5,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 5,
             "waveform": "sine"
           }
@@ -1809,7 +1809,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
             "label": "AC Voltage Source",
             "params": {
               "voltage": 5,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 5,
               "waveform": "sine"
             }
@@ -2097,7 +2097,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "V_{peak} \\approx V_{ac, peak} - 2V_f \\approx 5\\text{V} - 1.4\\text{V} = 3.6\\text{ V}",
         "V_{ripple} \\approx \\frac{I_{load}}{2 f C} = \\frac{V_{dc}}{2 f R_L C}"
       ],
-      "expectedResults": "Scope shows smoothed DC voltage (~3.5V) with faint 120Hz ripple sawtooth of less than 150mVpp.",
+      "expectedResults": "Scope shows smoothed DC voltage (~3.5V) with faint 20Hz ripple sawtooth of less than 350mVpp.",
       "suggestedExperiments": [
         "Decrease capacitor to 10µF to observe larger ripple amplitude.",
         "Decrease load resistance to 50Ω to observe increased ripple due to heavier current draw."
@@ -2111,7 +2111,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "label": "AC Voltage Source",
           "params": {
             "voltage": 5,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 5,
             "waveform": "sine"
           }
@@ -2204,7 +2204,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
             "label": "AC Voltage Source",
             "params": {
               "voltage": 5,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 5,
               "waveform": "sine"
             }
@@ -3281,7 +3281,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "label": "AC Input (50mV)",
           "params": {
             "voltage": 0.05,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 0.05,
             "waveform": "sine"
           }
@@ -3369,7 +3369,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
             "label": "AC Input (50mV)",
             "params": {
               "voltage": 0.05,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 0.05,
               "waveform": "sine"
             }
@@ -3748,10 +3748,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_in": {
           "id": "ac_in",
           "kind": "ac_voltage",
-          "label": "AC Input (2V 60Hz)",
+          "label": "AC Input (2V 10Hz)",
           "params": {
             "voltage": 2,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 2,
             "waveform": "sine"
           }
@@ -3836,10 +3836,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_in",
             "kind": "ac_voltage",
-            "label": "AC Input (2V 60Hz)",
+            "label": "AC Input (2V 10Hz)",
             "params": {
               "voltage": 2,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 2,
               "waveform": "sine"
             }
@@ -4224,7 +4224,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "label": "AC Input (0.2V)",
           "params": {
             "voltage": 0.2,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 0.2,
             "waveform": "sine"
           }
@@ -4331,7 +4331,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
             "label": "AC Input (0.2V)",
             "params": {
               "voltage": 0.2,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 0.2,
               "waveform": "sine"
             }
@@ -4951,10 +4951,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_in": {
           "id": "ac_in",
           "kind": "ac_voltage",
-          "label": "AC Input (1V 60Hz)",
+          "label": "AC Input (1V 10Hz)",
           "params": {
             "voltage": 1,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 1,
             "waveform": "sine"
           }
@@ -5030,10 +5030,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_in",
             "kind": "ac_voltage",
-            "label": "AC Input (1V 60Hz)",
+            "label": "AC Input (1V 10Hz)",
             "params": {
               "voltage": 1,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 1,
               "waveform": "sine"
             }
@@ -5308,10 +5308,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_in": {
           "id": "ac_in",
           "kind": "ac_voltage",
-          "label": "AC Input (1V 60Hz)",
+          "label": "AC Input (1V 10Hz)",
           "params": {
             "voltage": 1,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 1,
             "waveform": "sine"
           }
@@ -5388,10 +5388,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_in",
             "kind": "ac_voltage",
-            "label": "AC Input (1V 60Hz)",
+            "label": "AC Input (1V 10Hz)",
             "params": {
               "voltage": 1,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 1,
               "waveform": "sine"
             }
@@ -5655,7 +5655,7 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "f_c = \\frac{1}{2\\pi R_f C_f} = \\frac{1}{2\\pi (10\\text{k}\\Omega)(0.1\\mu\\text{F})} \\approx 159.15\\text{ Hz}",
         "A_{v, 0} = -\\frac{R_f}{R_{in}} = -1.0"
       ],
-      "expectedResults": "At 60 Hz (in passband), Vout ≈ 1.87Vpk with low distortion. Sweeping to 1 kHz attenuates Vout down to ~0.3Vpk.",
+      "expectedResults": "At 10 Hz (in passband), Vout ≈ 2.0Vpk (inverting -2.0V) with virtually zero distortion. Sweeping toward cutoff (159 Hz) and 1 kHz attenuates Vout down to ~0.3Vpk.",
       "suggestedExperiments": [
         "Observe the difference in attenuation rate compared to a passive filter when driving a small 500Ω load resistor."
       ]
@@ -5665,10 +5665,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
         "ac_in": {
           "id": "ac_in",
           "kind": "ac_voltage",
-          "label": "AC Input (2V 60Hz)",
+          "label": "AC Input (2V 10Hz)",
           "params": {
             "voltage": 2,
-            "frequency": 60,
+            "frequency": 10,
             "amplitude": 2,
             "waveform": "sine"
           }
@@ -5752,10 +5752,10 @@ export const PRESET_CIRCUITS: Record<string, PresetDefinition> = {
           "data": {
             "componentId": "ac_in",
             "kind": "ac_voltage",
-            "label": "AC Input (2V 60Hz)",
+            "label": "AC Input (2V 10Hz)",
             "params": {
               "voltage": 2,
-              "frequency": 60,
+              "frequency": 10,
               "amplitude": 2,
               "waveform": "sine"
             }

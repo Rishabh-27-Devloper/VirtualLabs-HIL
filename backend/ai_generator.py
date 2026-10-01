@@ -269,10 +269,10 @@ Given a user prompt describing a circuit, output a strictly valid JSON specifica
      Params: {"voltage": 5.0}
    - "ac_voltage" (AC Signal Source)
      Pins: ["p", "n"] (p=SIG, n=GND)
-     Params: {"voltage": 5.0, "frequency": 60} (default frequency: 60Hz)
+     Params: {"voltage": 5.0, "frequency": 10} (default frequency: 10Hz)
    - "signal_generator"
      Pins: ["out", "gnd"]
-     Params: {"waveform": "sine" | "square" | "triangle", "frequency": 60, "amplitude": 5.0}
+     Params: {"waveform": "sine" | "square" | "triangle", "frequency": 10, "amplitude": 5.0}
    - "rail_vcc" (Positive Power Rail)
      Pins: ["vcc"]
      Params: {"voltage": 5}

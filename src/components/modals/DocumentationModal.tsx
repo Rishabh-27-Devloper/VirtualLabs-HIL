@@ -310,7 +310,7 @@ export const DocumentationModal: React.FC = () => {
                     Chapter 3: Dual-Domain Simulation & Performance Overhaul
                   </h1>
                   <p className="text-xs text-slate-400 mt-1">
-                    Physical device physics, Modified Nodal Analysis (MNA), 60Hz AC default frequency, and the 3-Tier Auto-Cut protection system.
+                    Physical device physics, Modified Nodal Analysis (MNA), 10Hz AC default frequency, and the 3-Tier Auto-Cut protection system.
                   </p>
                 </div>
 
@@ -481,7 +481,7 @@ export const DocumentationModal: React.FC = () => {
                       <Zap className="w-4 h-4" /> Arbitrary Function Generator
                     </h3>
                     <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-purple-950 border border-purple-800 text-purple-300">
-                      60 Hz Default AC
+                      10 Hz Default AC
                     </span>
                   </div>
                   <div className="rounded-lg overflow-hidden border border-slate-800">
@@ -495,7 +495,7 @@ export const DocumentationModal: React.FC = () => {
                     />
                   </div>
                   <p className="text-xs text-slate-300 leading-relaxed">
-                    Synthesizes Sine, Square, Triangle, Sawtooth, Pulse, and DC waveforms. Defaults to 60.0 Hz with quick presets (1Hz, 10Hz, 50Hz, 60Hz, 100Hz, 1kHz).
+                    Synthesizes Sine, Square, Triangle, Sawtooth, Pulse, and DC waveforms. Defaults to 10.0 Hz with quick presets (1Hz, 10Hz, 50Hz, 60Hz, 100Hz, 1kHz).
                   </p>
                 </div>
               </div>
@@ -684,7 +684,7 @@ export const DocumentationModal: React.FC = () => {
                   <h3 className="font-bold text-purple-400 text-sm">Prompt Engineering Best Practices:</h3>
                   <ul className="list-disc list-inside space-y-1.5 text-slate-300">
                     <li><strong>Be explicit about power and ground:</strong> Include DC supply rails (e.g. 10V DC) and Ground in your prompt.</li>
-                    <li><strong>Specify input excitation:</strong> State frequency and waveform (e.g. 60Hz AC sine wave or 10Hz digital clock).</li>
+                    <li><strong>Specify input excitation:</strong> State frequency and waveform (e.g. 10Hz AC sine wave or 10Hz digital clock).</li>
                     <li><strong>Use standard components:</strong> The AI understands all built-in parts including transformers, multiplexers, decoders, op-amps, and BJT transistors.</li>
                   </ul>
                 </div>
@@ -761,7 +761,7 @@ export const DocumentationModal: React.FC = () => {
                       <li><strong>Capacitor (`capacitor`):</strong> Pins `p`, `n`. Trapezoidal companion model. Initial voltage supported.</li>
                       <li><strong>Inductor (`inductor`):</strong> Pins `p`, `n`. Norton companion model with previous history current source.</li>
                       <li><strong>Transformers (`transformer`, `transformer_ct`):</strong> Primary (`p1`, `p2`), Secondary (`s1`, `s2`), Center-tap (`ct`). Configurable primary inductance and turns ratio.</li>
-                      <li><strong>AC Voltage Source (`ac_voltage`):</strong> Pins `p`, `n`. Default frequency is 60Hz. Configurable peak amplitude, phase shift, offset, and waveform (Sine, Square, Triangle, Sawtooth).</li>
+                      <li><strong>AC Voltage Source (`ac_voltage`):</strong> Pins `p`, `n`. Default frequency is 10Hz. Configurable peak amplitude, phase shift, offset, and waveform (Sine, Square, Triangle, Sawtooth).</li>
                     </ul>
                   </div>
 

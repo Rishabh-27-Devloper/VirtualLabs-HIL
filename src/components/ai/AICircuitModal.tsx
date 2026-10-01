@@ -53,7 +53,7 @@ const EXAMPLE_PROMPTS = [
   {
     title: 'Center-Tapped Full-Wave Rectifier',
     desc: 'Transformer CT with 2 Diodes & Filter Cap',
-    prompt: 'Design a center-tapped full-wave rectifier using transformer_ct with 60Hz AC voltage source, 2 diodes, filter capacitor, load resistor, and an oscilloscope probe across the load.',
+    prompt: 'Design a center-tapped full-wave rectifier using transformer_ct with 10Hz AC voltage source, 2 diodes, filter capacitor, load resistor, and an oscilloscope probe across the load.',
   },
   {
     title: '4:1 Multiplexer Data Selector',

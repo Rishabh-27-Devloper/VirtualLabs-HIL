@@ -195,8 +195,8 @@ COMPONENTS & PIN IDENTIFIERS:
 - "opamp": pins are "inp" (non-inverting), "inn" (inverting), "out", "vcc", "vee"
 - "ic555": pins are "gnd", "trig", "out", "rst", "ctrl", "thres", "disch", "vcc"
 - "dc_voltage": pins are "p" (V+), "n" (GND) (params: {"voltage": 5})
-- "ac_voltage": pins are "p" (SIG), "n" (GND) (params: {"voltage": 5, "frequency": 60})
-- "signal_generator": pins are "out", "gnd" (params: {"waveform": "sine", "frequency": 60, "amplitude": 5})
+- "ac_voltage": pins are "p" (SIG), "n" (GND) (params: {"voltage": 5, "frequency": 10})
+- "signal_generator": pins are "out", "gnd" (params: {"waveform": "sine", "frequency": 10, "amplitude": 5})
 - "ground": pins are "p" (GND reference 0V)
 - "oscilloscope": pins are "p" (PROBE), "n" (GND)
 - "voltmeter", "ammeter", "multimeter": pins are "p", "n"

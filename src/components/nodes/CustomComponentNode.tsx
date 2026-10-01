@@ -157,7 +157,7 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
     if (sourceComp) {
       const sk = sourceComp.kind;
       if (sk === 'ac_voltage' || sk === 'signal_generator') {
-        frequency = sourceComp.params.frequency ?? 60;
+        frequency = sourceComp.params.frequency ?? 10;
         amplitude = sourceComp.params.amplitude ?? (sourceComp.params.voltage ?? 5);
       } else if (sk === 'dc_voltage') {
         // DC drives a speaker with a click (DC offset), not really useful but allow it
@@ -1861,7 +1861,7 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                   className={`w-14 px-1 py-0.5 border rounded text-center text-[10px] outline-none focus:border-yellow-500 font-bold ${
                     isDark ? 'bg-slate-950 border-slate-755 text-white' : 'bg-slate-100 border-2 border-slate-300 text-slate-900'
                   }`}
-                  value={params.frequency ?? 60}
+                  value={params.frequency ?? 10}
                   onChange={(e) => updateComponentParams(id, { frequency: Math.max(0.1, parseFloat(e.target.value) || 1) })}
                 />
                 <span>Hz</span>

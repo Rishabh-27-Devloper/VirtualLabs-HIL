@@ -1016,7 +1016,7 @@ export class SimulationDispatcher {
           const v = evaluateWaveform(
             comp.params.waveform ?? 'sine',
             comp.params.amplitude ?? comp.params.voltage ?? 5,
-            comp.params.frequency ?? 60,
+            comp.params.frequency ?? 10,
             comp.params.phase ?? 0,
             comp.params.offset ?? 0,
             t,

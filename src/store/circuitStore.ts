@@ -572,7 +572,7 @@ export const useCircuitStore = create<CircuitState>((set, get) => {
       enabled2: true,
       enabled3: false,
       enabled4: false,
-      timeDiv: 0.002,
+      timeDiv: 0.02,
       voltDiv1: 2.0,
       voltDiv2: 2.0,
       voltDiv3: 5.0,

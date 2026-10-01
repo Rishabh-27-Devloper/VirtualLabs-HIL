@@ -131,7 +131,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'AC Voltage',
     category: 'sources',
     description: 'Sinusoidal or arbitrary waveform AC signal source.',
-    defaultParams: { voltage: 5.0, frequency: 60, waveform: 'sine', phase: 0, offset: 0 },
+    defaultParams: { voltage: 5.0, frequency: 10, waveform: 'sine', phase: 0, offset: 0 },
     pins: [
       { id: 'p', label: 'SIG', kind: 'analog', x: 0.5, y: 0 },
       { id: 'n', label: 'GND', kind: 'ground', x: 0.5, y: 1 },
@@ -851,7 +851,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'Function Generator',
     category: 'instruments',
     description: 'Synthesizes Sine, Cosine, Square, Triangle, Sawtooth, Pulse waveforms.',
-    defaultParams: { waveform: 'sine', amplitude: 5, frequency: 60, offset: 0, dutyCycle: 0.5 },
+    defaultParams: { waveform: 'sine', amplitude: 5, frequency: 10, offset: 0, dutyCycle: 0.5 },
     pins: [
       { id: 'out', label: 'OUT', kind: 'analog', x: 1, y: 0.3 },
       { id: 'gnd', label: 'GND', kind: 'ground', x: 1, y: 0.7 },

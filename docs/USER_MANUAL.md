@@ -103,7 +103,7 @@ To streamline digital prototyping without requiring external switches for every 
 VirtualLab-HIL runs a zero-allocation Modified Nodal Analysis (MNA) solver synchronized with a multi-pass digital logic engine at 60 FPS.
 
 ### 4.1 Frequency Conventions
-All AC voltage sources, function generators, and signal instruments default to **60.0 Hz** standard utility frequency. Frequencies can be adjusted from 0.001 Hz to 100 kHz in the Inspector.
+All AC voltage sources, function generators, and signal instruments default to **10.0 Hz** for smooth, distortion-free real-time visualization. Frequencies can be adjusted from 0.001 Hz to 100 kHz in the Inspector.
 
 ### 4.2 ⚡ Performance Mode & Thermal Auto-Cut
 To ensure fluid responsiveness across low-power laptops and mobile devices:
@@ -149,10 +149,10 @@ To ensure fluid responsiveness across low-power laptops and mobile devices:
 
 ### 5.5 Arbitrary Function Generator
 ![Figure 5.5: Function Generator Inspector Panel](./images/09.png)
-*Figure 5.5: Function generator controls showing 60 Hz sine wave, peak amplitude, and DC offset.*
+*Figure 5.5: Function generator controls showing 10 Hz sine wave, peak amplitude, and DC offset.*
 
 - Synthesizes Sine, Square, Triangle, Sawtooth, Pulse, and DC waveforms.
-- Direct output monitor preview, 60Hz default, and peak-to-peak amplitude dials.
+- Direct output monitor preview, 10Hz default, and peak-to-peak amplitude dials.
 
 ---
 
@@ -171,7 +171,7 @@ VirtualLab-HIL includes **23 pre-wired, verified lab experiments** accessible vi
 - **Procedure**:
   1. Open *Lab Presets & Tutorials* and click **Load Experiment** on *RC Low-Pass Filter*.
   2. Click **Run** and launch the **Oscilloscope**.
-  3. At 60 Hz (below $f_c$), observe $V_{out} \approx 4.68\text{ Vpk}$ (minimal loss) with $\approx -20.6^\circ$ phase lag.
+  3. At 10 Hz (well below $f_c$), observe $V_{out} \approx 4.99\text{ Vpk}$ (minimal loss) with $\approx -3.6^\circ$ phase lag.
   4. Select the AC source, increase frequency to 159 Hz, and verify $V_{out}$ drops to $3.53\text{ Vpk}$ ($70.7\%$).
 
 #### Lab 2: RC High-Pass Filter (`rc_high_pass_filter`)
@@ -180,7 +180,7 @@ VirtualLab-HIL includes **23 pre-wired, verified lab experiments** accessible vi
   $$\phi = 90^\circ - \arctan(\omega R C)$$
 - **Procedure**:
   1. Load *RC High-Pass Filter*. Launch Oscilloscope.
-  2. At 60 Hz, observe heavy attenuation ($V_{out} \approx 1.76\text{ Vpk}$) with $+69.4^\circ$ phase lead.
+  2. At 10 Hz, observe heavy attenuation ($V_{out} \approx 0.31\text{ Vpk}$) with $+86.4^\circ$ phase lead.
   3. Increase frequency to 1 kHz; observe $V_{out}$ rising to $4.93\text{ Vpk}$ with zero phase shift.
 
 #### Lab 3: RC Integrator & Pulse Shaper (`rc_integrator_step`)

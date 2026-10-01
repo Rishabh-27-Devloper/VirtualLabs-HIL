@@ -49,7 +49,7 @@
 
 ### AC Voltage Source (`ac_voltage`)
 - **Pins**: `p` (+), `n` (-)
-- **Parameters**: `amplitude` (Volts, default 5.0V), `frequency` (Hz, **default 60.0 Hz**), `phase` (degrees, default 0), `offset` (Volts, default 0), `waveform` (`sine`, `square`, `triangle`, `sawtooth`).
+- **Parameters**: `amplitude` (Volts, default 5.0V), `frequency` (Hz, **default 10.0 Hz**), `phase` (degrees, default 0), `offset` (Volts, default 0), `waveform` (`sine`, `square`, `triangle`, `sawtooth`).
 - **Instantaneous Stamping**:
   $$v(t) = V_{offset} + V_{amp} \cdot \sin(2\pi f t + \phi)$$
 

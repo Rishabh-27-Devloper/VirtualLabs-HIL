@@ -252,7 +252,7 @@ function resolveVariableValue(
     case 'amplitude':
       return comp.params.amplitude ?? 0;
     case 'frequency':
-      return comp.params.frequency ?? 60;
+      return comp.params.frequency ?? 10;
     case 'current':
       if (comp.kind === 'current_source') return comp.params.current ?? 0;
       if (state && state.branchCurrents) {
