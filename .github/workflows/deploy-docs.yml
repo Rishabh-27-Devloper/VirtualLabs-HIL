@@ -1,0 +1,59 @@
+name: Deploy Documentation to Public Repository
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/**'
+      - '.github/workflows/deploy-docs.yml'
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    name: Sync Docs to Public Repo
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Private Repository
+        uses: actions/checkout@v4
+
+      - name: Verify Docs Content
+        run: |
+          echo "Checking docs directory contents..."
+          ls -la docs/
+          if [ ! -f "docs/index.html" ]; then
+            echo "Error: docs/index.html not found!"
+            exit 1
+          fi
+
+      - name: Deploy to Public Docs Repository
+        env:
+          DOCS_TOKEN: ${{ secrets.DOCS_DEPLOY_TOKEN }}
+          PUBLIC_REPO: ${{ github.repository_owner }}/VirtualLab-docs
+        run: |
+          if [ -z "$DOCS_TOKEN" ]; then
+            echo "::error::Secret DOCS_DEPLOY_TOKEN is not defined in repository settings."
+            echo "Please create a GitHub Personal Access Token (PAT) with repo scope and add it as a secret named DOCS_DEPLOY_TOKEN."
+            exit 1
+          fi
+
+          # Prepare clean directory with docs files
+          mkdir -p /tmp/deploy-docs
+          cp -r docs/* /tmp/deploy-docs/
+          if [ -f docs/.nojekyll ]; then
+            cp docs/.nojekyll /tmp/deploy-docs/
+          else
+            touch /tmp/deploy-docs/.nojekyll
+          fi
+
+          cd /tmp/deploy-docs
+          git init
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git checkout -b main
+          git add -A
+          git commit -m "docs: sync from private repository (${{ github.sha }})"
+          
+          # Force push to public repo main branch
+          git push -f https://x-access-token:${DOCS_TOKEN}@github.com/${PUBLIC_REPO}.git main
+          echo "Successfully pushed docs to https://github.com/${PUBLIC_REPO}"
