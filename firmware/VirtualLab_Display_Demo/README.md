@@ -25,13 +25,30 @@ It requires **no Wi-Fi credentials**, **no server connection**, and **no externa
 
 ---
 
-## 2. Display Orientation Setting (`TFT_ORIENTATION`)
+## 2. Driver Selection: Fix for 80px Corrupted / Static Band (`TFT_DRIVER_TYPE`)
+
+Many modern 2.8" SPI TFT modules sold as "ILI9341" actually feature an **ST7789V** driver IC. When an ST7789 display is driven with ILI9341 commands, the panel cannot map the full memory window and leaves an **~80-pixel band of corrupted static / random pixels** along one edge!
+
+To resolve this, select your driver at the top of the sketch:
+
+```cpp
+#define TFT_DRIVER_TYPE 1  // 0 = ILI9341 (Legacy)
+                           // 1 = ST7789  (Fixes the 80px corrupted noise band on modern panels!) [DEFAULT]
+```
+
+### Required Library for ST7789:
+In Arduino IDE, go to **Sketch** $\to$ **Include Library** $\to$ **Manage Libraries...** and install:
+- **`Adafruit ST7735 and ST7789 Library`** by Adafruit.
+
+---
+
+## 3. Display Orientation Setting (`TFT_ORIENTATION`)
 
 Standard 2.8-inch TFT LCD modules are natively manufactured as **240x320 Portrait** displays. You can configure the orientation directly at the top of the sketch:
 
 ```cpp
 #define TFT_ORIENTATION 0  // 0 = Portrait (240x320)  — Native Vertical / Handheld Instrument [DEFAULT]
-                           // 1 = Landscape (320x240) — Horizontal Benchtop View
+                           // 1 = Landscape (320x240) — Horizontal Benchtop View (Full wide 2.8" display)
                            // 2 = Portrait Inverted (240x320)
                            // 3 = Landscape Inverted (320x240)
 ```
@@ -41,27 +58,28 @@ Standard 2.8-inch TFT LCD modules are natively manufactured as **240x320 Portrai
 
 ---
 
-## 3. Push-Button Screen Navigation (No Auto-Carousel)
+## 4. Push-Button Screen Navigation (No Auto-Carousel)
 
 Auto-carousel is **permanently disabled**. The display acts like a professional lab benchtop instrument (oscilloscope or multimeter) where the screen **only** switches when you press the button:
 - **Onboard Button**: The ESP32's onboard **BOOT** button (GPIO 0) is ready to use out of the box with zero extra wiring.
 - **External Enclosure Button**: Connect any tactile push button between **GPIO 0** and **GND**.
 
 ### Operation:
-- Press the button to instantly switch to the next dashboard (`1/5` $\to$ `2/5` $\to$ `3/5` $\to$ `4/5` $\to$ `5/5` $\to$ `1/5`).
+- Press the button to instantly switch to the next dashboard (`1/6` $\to$ `2/6` $\to$ `3/6` $\to$ `4/6` $\to$ `5/6` $\to$ `6/6` $\to$ `1/6`).
 - The display stays rock-solid on the selected screen and updates live waveforms, voltages, and dials with zero flicker.
-- The footer displays the current page index (`1/5: Overview`), the button cue (`[BTN:NEXT]`), and highlights the active page segment along the bottom cyan indicator line.
+- The footer displays the current page index (`1/6: Overview`), the button cue (`[BTN:NEXT]`), and highlights the active page segment along the bottom cyan indicator line.
 
 ---
 
-## 3. Arduino IDE Setup Instructions
+## 5. Arduino IDE Setup Instructions
 
 ### Step 1: Install Required Libraries
 Open Arduino IDE and navigate to:
 **Sketch** $\to$ **Include Library** $\to$ **Manage Libraries...**
 Search for and install:
-1. **`Adafruit ILI9341`** by Adafruit
-2. **`Adafruit GFX Library`** by Adafruit
+1. **`Adafruit ST7735 and ST7789 Library`** by Adafruit
+2. **`Adafruit ILI9341`** by Adafruit
+3. **`Adafruit GFX Library`** by Adafruit
 
 ### Step 2: Open the Sketch
 Open the file:
@@ -78,14 +96,15 @@ Press the **Upload** arrow ($\to$). Once flashing completes, open the Serial Mon
 
 ---
 
-## 4. 5 Interactive Lab Dashboards
+## 6. 6 Interactive Lab Dashboards
 
 1. **Boot Splash Screen**:
    - Glowing Cyberpunk card with `"VirtualLab HARDWARE NODE"`.
    - Cyan animated initialization progress bar.
-2. **5 Dashboards (Switch on Button Press)**:
+2. **6 Dashboards (Switch on Button Press)**:
    - **Page 0: Dashboard Overview**: Live ADC voltages (A0–A5), Digital I/O states, and Actuators.
    - **Page 1: Real-Time Mini Oscilloscope**: Real-time $10\text{ Hz}$ sine wave waveform, grid reticle, $V_{\text{pk-pk}}$, and frequency readout.
    - **Page 2: Smart Pin Auto-Detection Map**: Color-coded badges showing active signal detection (`ACTIVE SENSING`, `TIED TO 3.3V VCC`, `TIED TO 0.0V GND`, `DISCONNECTED`).
    - **Page 3: Actuator Gauges & PWM Meters**: Live dual analog voltmeters for DAC0/DAC1 and dynamic PWM duty bars.
    - **Page 4: System Telemetry & Diagnostics**: Live uptime counter, available Free SRAM heap, and dual-core status.
+   - **Page 5: Hardware Screen Calibration Benchmark**: Draws red/green/cyan boundary rectangles at pixel `(0,0)` to `(W-1, H-1)` and corner markers to verify that 100% of the physical 2.8" glass is actively driven.

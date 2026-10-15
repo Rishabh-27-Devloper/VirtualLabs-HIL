@@ -169,10 +169,13 @@ If Wi-Fi credentials are not yet configured or the router is unreachable, Displa
 
 ### Step 1: Install Required Libraries in Arduino IDE
 Open Arduino IDE $\to$ **Tools** $\to$ **Manage Libraries...** and install:
-1. `Adafruit ILI9341` (by Adafruit)
-2. `Adafruit GFX Library` (by Adafruit)
-3. `WebSocketsClient` (by Markus Sattler)
-4. `ArduinoJson` (version 6.x by Benoît Blanchon)
+1. `Adafruit ST7735 and ST7789 Library` (by Adafruit — required if using ST7789 driver)
+2. `Adafruit ILI9341` (by Adafruit)
+3. `Adafruit GFX Library` (by Adafruit)
+4. `WebSocketsClient` (by Markus Sattler)
+5. `ArduinoJson` (version 6.x by Benoît Blanchon)
+
+> **Note on 80px Noise Band:** Many modern 2.8" SPI panels sold as "ILI9341" contain an **ST7789V** driver IC. Driving an ST7789 with the ILI9341 library leaves an ~80-pixel un-cleared corrupted static band on one edge. Simply keep `#define TFT_DRIVER_TYPE 1` in the firmware to use the native ST7789 driver with `tft->init(240, 320)`, which eliminates the static noise and drives 100% of the 2.8" glass.
 
 ### Step 2: Open Firmware & Upload
 1. Open [`firmware/VirtualLab_ESP32/VirtualLab_ESP32.ino`](file:///c:/Users/Anand%20Shukla/Documents/VirtualLab/firmware/VirtualLab_ESP32/VirtualLab_ESP32.ino).
