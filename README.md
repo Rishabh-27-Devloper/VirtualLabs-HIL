@@ -68,20 +68,24 @@
 | **A3** | GPIO 35 | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
 | **A4** | GPIO 32 | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
 | **A5** | GPIO 33 | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
-| **D0** | GPIO 13 | Ingress (Input) | Digital GPIO (Pulldown) |
-| **D1** | GPIO 14 | Ingress (Input) | Digital GPIO (Pulldown) |
-| **D4** | GPIO 16 | Ingress (Input) | Digital GPIO (Pulldown) |
-| **D5** | GPIO 17 | Ingress (Input) | Digital GPIO (Pulldown) |
-| **D6** | GPIO 4 | Ingress (Input) | Digital GPIO (Pulldown) |
-| **DAC0** | GPIO 25 | Egress (Output) | 8-bit Hardware DAC1 (0–3.3V) |
-| **DAC1** | GPIO 26 | Egress (Output) | 8-bit Hardware DAC2 (0–3.3V) |
-| **PWM0** | GPIO 18 | Egress (Output) | High-speed PWM Output |
-| **PWM1** | GPIO 19 | Egress (Output) | High-speed PWM Output |
-| **PWM2** | GPIO 21 | Egress (Output) | High-speed PWM Output |
-| **PWM3** | GPIO 22 | Egress (Output) | High-speed PWM Output |
-| **D2** | GPIO 2 | Egress (Output) | Built-in LED / GPIO Output |
-| **D3** | GPIO 23 | Egress (Output) | GPIO Output |
-| **D7** | GPIO 27 | Egress (Output) | GPIO Output |
+| **D0** | GPIO 13 | Ingress (Input) | Digital Sensor Input (Pulldown) |
+| **D1** | GPIO 14 | Ingress (Input) | Digital Sensor Input (Pulldown) |
+| **D4** | GPIO 27 | Ingress (Input) | Digital Sensor Input (Pulldown) |
+| **D5** | GPIO 16 | Ingress (Input) | Digital Sensor Input (Pulldown) |
+| **D6** | GPIO 17 | Ingress (Input) | Digital Sensor Input (Pulldown) |
+| **DAC0** | GPIO 25 | Egress (Output) | True 8-bit Hardware DAC1 (0–3.3V Continuous Analog) |
+| **DAC1** | GPIO 26 | Egress (Output) | True 8-bit Hardware DAC2 (0–3.3V Continuous Analog) |
+| **PWM0** | GPIO 19 | Egress (Output) | High-Speed Hardware PWM (5kHz, 0–100% Duty) |
+| **PWM1** | GPIO 22 | Egress (Output) | High-Speed Hardware PWM (5kHz, 0–100% Duty) |
+| **D2** | GPIO 12 | Egress (Output) | Digital Actuator Output (0/1) |
+| **D3** | GPIO 5 | Egress (Output) | Digital Actuator Output (0/1) |
+| **TFT CS** | GPIO 15 | Dedicated VSPI | 2.8" SPI TFT LCD Chip Select |
+| **TFT RST** | GPIO 4 | Dedicated VSPI | Display Hardware Reset |
+| **TFT DC** | GPIO 2 | Dedicated VSPI | Data / Command Selection |
+| **TFT MOSI** | GPIO 23 | Dedicated VSPI | Hardware VSPI MOSI |
+| **TFT SCK** | GPIO 18 | Dedicated VSPI | Hardware VSPI SCK |
+| **TFT BL** | GPIO 21 | Dedicated VSPI | Backlight Control |
+| **BOOT BTN**| GPIO 0 | Navigation | Single-click Push Button Screen Switcher |
 
 ---
 

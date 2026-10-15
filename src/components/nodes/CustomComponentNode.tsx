@@ -683,6 +683,9 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
           const v = compSimState?.nodeVoltages?.['in'] ?? 0;
           const logic = compSimState?.logicState?.['in'] ?? (v >= 2.5 ? 1 : 0);
           const isDigital = pinType === 'gpio_out';
+          const isPwm = pinType === 'pwm';
+          const maxV = 3.3;
+          const duty = Math.round(Math.max(0, Math.min(100, (v / maxV) * 100)));
 
           return (
             <div className="flex flex-col gap-1 w-full px-2 py-1 select-none font-mono text-center">
@@ -701,8 +704,18 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
                   isDark ? 'bg-slate-950 border-slate-800' : 'bg-slate-100 border-slate-300'
                 }`}>
                   <span className="text-[10px] text-slate-500">{pinType.toUpperCase()}:</span>
-                  <span className={isDigital ? (logic === 1 ? 'text-emerald-400 font-extrabold' : 'text-slate-400') : 'text-orange-400 font-extrabold'}>
-                    {isDigital ? (logic === 1 ? '1 (HIGH)' : '0 (LOW)') : `${v.toFixed(2)} V`}
+                  <span className={
+                    isDigital
+                      ? (logic === 1 ? 'text-emerald-400 font-extrabold' : 'text-slate-400')
+                      : isPwm
+                      ? 'text-amber-400 font-extrabold'
+                      : 'text-orange-400 font-extrabold'
+                  }>
+                    {isDigital
+                      ? (logic === 1 ? '1 (HIGH)' : '0 (LOW)')
+                      : isPwm
+                      ? `${duty}% (${v.toFixed(1)}V)`
+                      : `${Math.min(3.3, Math.max(0, v)).toFixed(2)} V`}
                   </span>
                 </div>
               </div>

@@ -258,15 +258,31 @@ export function computeNetlist(
   };
 
   flatEdges.forEach((edge) => {
-    const srcPin = `${edge.source}:${edge.sourceHandle || 'p'}`;
-    const tgtPin = `${edge.target}:${edge.targetHandle || 'n'}`;
+    const srcComp = flatComponents[edge.source];
+    const tgtComp = flatComponents[edge.target];
+    const defaultSrcPin = srcComp?.kind === 'hil_egress' ? 'in' : srcComp?.kind === 'hil_ingress' ? 'out' : 'p';
+    const defaultTgtPin = tgtComp?.kind === 'hil_egress' ? 'in' : tgtComp?.kind === 'hil_ingress' ? 'out' : 'n';
+
+    const srcPinId = edge.sourceHandle || defaultSrcPin;
+    const tgtPinId = edge.targetHandle || defaultTgtPin;
+
+    const srcPin = `${edge.source}:${srcPinId}`;
+    const tgtPin = `${edge.target}:${tgtPinId}`;
     union(srcPin, tgtPin);
   });
 
   const pinToNet: Record<string, string> = {};
   flatEdges.forEach((edge) => {
-    const srcPin = `${edge.source}:${edge.sourceHandle || 'p'}`;
-    const tgtPin = `${edge.target}:${edge.targetHandle || 'n'}`;
+    const srcComp = flatComponents[edge.source];
+    const tgtComp = flatComponents[edge.target];
+    const defaultSrcPin = srcComp?.kind === 'hil_egress' ? 'in' : srcComp?.kind === 'hil_ingress' ? 'out' : 'p';
+    const defaultTgtPin = tgtComp?.kind === 'hil_egress' ? 'in' : tgtComp?.kind === 'hil_ingress' ? 'out' : 'n';
+
+    const srcPinId = edge.sourceHandle || defaultSrcPin;
+    const tgtPinId = edge.targetHandle || defaultTgtPin;
+
+    const srcPin = `${edge.source}:${srcPinId}`;
+    const tgtPin = `${edge.target}:${tgtPinId}`;
     const netId = `net_${find(srcPin)}`;
     pinToNet[srcPin] = netId;
     pinToNet[tgtPin] = netId;
@@ -274,9 +290,9 @@ export function computeNetlist(
     wires.push({
       id: edge.id,
       sourceComponentId: edge.source,
-      sourcePinId: edge.sourceHandle || 'p',
+      sourcePinId: srcPinId,
       targetComponentId: edge.target,
-      targetPinId: edge.targetHandle || 'n',
+      targetPinId: tgtPinId,
       netNodeId: netId,
     });
   });

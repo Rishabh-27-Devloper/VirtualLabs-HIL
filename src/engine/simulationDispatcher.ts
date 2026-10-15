@@ -3,7 +3,7 @@
 // ============================================================
 
 import {
-  solveMNA, getPinNetId, evaluateWaveform,
+  solveMNA, getPinNetId, getNodeVoltage, evaluateWaveform,
 } from './mnaSolver';
 import {
   propagateDigitalNetwork, voltageToLogic, logicToVoltage,
@@ -1137,27 +1137,40 @@ export class SimulationDispatcher {
     for (const [hilPin, compId] of Object.entries(this.hilState.egressPinMap)) {
       const comp = this.netlist.components[compId];
       if (!comp) continue;
-      const netId = getPinNetId(this.netlist.wires, compId, 'in');
+      const netId = getPinNetId(this.netlist.wires, compId, 'in')
+                 ?? getPinNetId(this.netlist.wires, compId, 'p')
+                 ?? getPinNetId(this.netlist.wires, compId, 'n');
       if (!netId) continue;
 
       let v = 0;
-      const probe = this.state.probeData[netId];
-      if (probe && probe.count > 0) {
-        const lastIdx = (probe.head - 1 + MAX_PROBE_POINTS) % MAX_PROBE_POINTS;
-        v = probe.values[lastIdx];
+      // 1. Direct continuous analog solution from MNA matrix
+      if (this.lastSolution && this.lastSolution.nodeIndex) {
+        v = getNodeVoltage(this.lastSolution.x, this.lastSolution.nodeIndex, netId);
+      } else if (comp.simState?.nodeVoltages?.['in'] !== undefined) {
+        v = comp.simState.nodeVoltages['in'];
       } else {
-        const logVal = this.netLogic[netId] ?? 0;
-        v = logVal === 1 ? (this.config.voh ?? 5.0) : 0.0;
+        const probe = this.state.probeData[netId];
+        if (probe && probe.count > 0) {
+          const lastIdx = (probe.head - 1 + MAX_PROBE_POINTS) % MAX_PROBE_POINTS;
+          v = probe.values[lastIdx];
+        } else {
+          const logVal = this.netLogic[netId] ?? 0;
+          v = logVal === 1 ? (this.config.voh ?? 5.0) : 0.0;
+        }
       }
 
       const rawPin = comp.params.hilPin || hilPin || 'DAC0';
       const pinName = rawPin.toUpperCase();
       let outVal: number;
       if (pinName.startsWith('DAC')) {
+        // True analog voltage for ESP32 8-bit DAC (0.000V - 3.300V)
         outVal = parseFloat(Math.max(0, Math.min(3.3, v)).toFixed(3));
       } else if (pinName.startsWith('PWM')) {
-        outVal = Math.round(Math.max(0, Math.min(255, (v / 5) * 255)));
+        // High-speed PWM duty cycle: scale 0..maxV to 0..100%
+        const maxV = (this.config.voh && this.config.voh > 0) ? this.config.voh : 3.3;
+        outVal = Math.round(Math.max(0, Math.min(100, (v / maxV) * 100)));
       } else {
+        // Digital GPIO output: 0 or 1
         outVal = (v >= (this.config.vih ?? 2.0) || this.netLogic[netId] === 1) ? 1 : 0;
       }
       outputs[pinName] = outVal;

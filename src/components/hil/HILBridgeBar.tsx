@@ -341,6 +341,9 @@ export const HILBridgeBar: React.FC = () => {
                       const type = c.params.hilPinType || 'dac';
                       const val = c.simState?.nodeVoltages?.['in'] ?? (hilState.lastEgressData?.[pin] ?? 0);
                       const isDigital = type === 'gpio_out';
+                      const isPwm = type === 'pwm';
+                      const maxV = 3.3;
+                      const duty = Math.round(Math.max(0, Math.min(100, (val / maxV) * 100)));
                       return (
                         <div key={c.id} className="flex items-center justify-between font-mono text-[11px] bg-slate-900 px-2.5 py-1.5 rounded-lg border border-slate-800">
                           <div className="flex items-center gap-2">
@@ -348,8 +351,12 @@ export const HILBridgeBar: React.FC = () => {
                             <span className="text-orange-400 font-bold">{pin}</span>
                             <span className="text-[10px] text-slate-500 uppercase">({type})</span>
                           </div>
-                          <div className="font-bold text-orange-300">
-                            {isDigital ? (val >= 1 ? '1 (HIGH)' : '0 (LOW)') : `${val.toFixed(3)} V`}
+                          <div className={`font-bold ${isDigital ? 'text-emerald-300' : isPwm ? 'text-amber-300' : 'text-orange-300'}`}>
+                            {isDigital
+                              ? (val >= 1 ? '1 (HIGH)' : '0 (LOW)')
+                              : isPwm
+                              ? `${duty}% (${val.toFixed(2)} V)`
+                              : `${Math.min(3.3, Math.max(0, val)).toFixed(3)} V`}
                           </div>
                         </div>
                       );
@@ -421,11 +428,11 @@ export const HILBridgeBar: React.FC = () => {
                 </h4>
                 <div className="grid grid-cols-3 gap-2 font-mono">
                   {[
-                    { label: 'D0 (GPIO 4)', val: simD0, set: setSimD0 },
-                    { label: 'D1 (GPIO 5)', val: simD1, set: setSimD1 },
-                    { label: 'D4 (GPIO 13)', val: simD4, set: setSimD4 },
-                    { label: 'D5 (GPIO 14)', val: simD5, set: setSimD5 },
-                    { label: 'D6 (GPIO 15)', val: simD6, set: setSimD6 },
+                    { label: 'D0 (GPIO 13)', val: simD0, set: setSimD0 },
+                    { label: 'D1 (GPIO 14)', val: simD1, set: setSimD1 },
+                    { label: 'D4 (GPIO 27)', val: simD4, set: setSimD4 },
+                    { label: 'D5 (GPIO 16)', val: simD5, set: setSimD5 },
+                    { label: 'D6 (GPIO 17)', val: simD6, set: setSimD6 },
                   ].map((item) => (
                     <button
                       key={item.label}

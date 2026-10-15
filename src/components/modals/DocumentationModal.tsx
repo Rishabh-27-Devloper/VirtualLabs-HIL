@@ -719,11 +719,12 @@ export const DocumentationModal: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60 text-slate-300">
-                        <tr><td className="py-1.5 text-cyan-400 font-bold">A0–A5</td><td>GPIO 36, 39, 34, 35, 32, 33</td><td>Ingress (In)</td><td>12-Bit ADC (0–3.3V)</td></tr>
-                        <tr><td className="py-1.5 text-cyan-400 font-bold">D0, D1, D4–D6</td><td>GPIO 13, 14, 16, 17, 4</td><td>Ingress (In)</td><td>Digital Input (Pulldown)</td></tr>
-                        <tr><td className="py-1.5 text-orange-400 font-bold">DAC0, DAC1</td><td>GPIO 25, 26</td><td>Egress (Out)</td><td>8-Bit True Hardware DAC (0–3.3V)</td></tr>
-                        <tr><td className="py-1.5 text-orange-400 font-bold">PWM0–PWM3</td><td>GPIO 18, 19, 21, 22</td><td>Egress (Out)</td><td>High-Speed Hardware PWM</td></tr>
-                        <tr><td className="py-1.5 text-orange-400 font-bold">D2, D3, D7</td><td>GPIO 2, 23, 27</td><td>Egress (Out)</td><td>Digital Output / Built-in LED</td></tr>
+                        <tr><td className="py-1.5 text-cyan-400 font-bold">A0–A5</td><td>GPIO 36, 39, 34, 35, 32, 33</td><td>Ingress (In)</td><td>12-Bit ADC Channels (0–3.3V)</td></tr>
+                        <tr><td className="py-1.5 text-cyan-400 font-bold">D0, D1, D4–D6</td><td>GPIO 13, 14, 27, 16, 17</td><td>Ingress (In)</td><td>Digital Sensor Inputs (Pulldown)</td></tr>
+                        <tr><td className="py-1.5 text-orange-400 font-bold">DAC0, DAC1</td><td>GPIO 25, 26</td><td>Egress (Out)</td><td>8-Bit True Hardware DAC (0–3.3V Continuous Analog)</td></tr>
+                        <tr><td className="py-1.5 text-orange-400 font-bold">PWM0, PWM1</td><td>GPIO 19, 22</td><td>Egress (Out)</td><td>High-Speed Hardware PWM (5kHz, 0–100% Duty)</td></tr>
+                        <tr><td className="py-1.5 text-orange-400 font-bold">D2, D3</td><td>GPIO 12, 5</td><td>Egress (Out)</td><td>Digital Actuator Outputs (0/1)</td></tr>
+                        <tr><td className="py-1.5 text-purple-400 font-bold">TFT SPI + Nav</td><td>GPIO 15, 4, 2, 23, 18, 21, 0</td><td>Display OS</td><td>2.8" TFT LCD (VSPI: CS, RST, DC, MOSI, SCK, BL, BOOT)</td></tr>
                       </tbody>
                     </table>
                   </div>

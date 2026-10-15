@@ -607,6 +607,12 @@ void TaskHardware(void * pvParameters) {
   pinMode(HW_D2, OUTPUT);
   pinMode(HW_D3, OUTPUT);
 
+  // High-Speed Hardware PWM Setup (LEDC Channels: 5kHz, 8-bit resolution 0..255)
+  ledcSetup(0, 5000, 8);
+  ledcAttachPin(HW_PWM0, 0);
+  ledcSetup(1, 5000, 8);
+  ledcAttachPin(HW_PWM1, 1);
+
 #if ENABLE_TFT_DISPLAY
   pinMode(HW_BTN_NAV, INPUT_PULLUP);
 #endif
@@ -678,6 +684,15 @@ void TaskHardware(void * pvParameters) {
       // Digital Outputs
       digitalWrite(HW_D2, latestOutputs.d2 > 0 ? HIGH : LOW);
       digitalWrite(HW_D3, latestOutputs.d3 > 0 ? HIGH : LOW);
+
+      // Hardware PWM (LEDC): map duty cycle (0..100% or 0..255) to 8-bit register
+      int p0 = latestOutputs.pwm0;
+      int pwmDuty0 = (p0 <= 100 && p0 >= 0) ? (p0 * 255) / 100 : p0;
+      ledcWrite(0, constrain(pwmDuty0, 0, 255));
+
+      int p1 = latestOutputs.pwm1;
+      int pwmDuty1 = (p1 <= 100 && p1 >= 0) ? (p1 * 255) / 100 : p1;
+      ledcWrite(1, constrain(pwmDuty1, 0, 255));
 
       curDac0 = latestOutputs.dac0;
       curDac1 = latestOutputs.dac1;

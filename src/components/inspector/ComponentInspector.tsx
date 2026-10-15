@@ -5,7 +5,7 @@
 import React, { useRef, useEffect } from 'react';
 import { useCircuitStore } from '@/store/circuitStore';
 import { COMPONENT_REGISTRY } from '@/components/canvas/componentDefs';
-import type { WaveformType } from '@/types/circuit';
+import type { WaveformType, HilPinType } from '@/types/circuit';
 import { evaluateWaveform } from '@/engine/mnaSolver';
 import {
   Sliders, Trash2, X, Activity, Zap, Cpu, Radio, Gauge,
@@ -2061,42 +2061,68 @@ export const ComponentInspector: React.FC = () => {
         {(comp.kind === 'hil_ingress' || comp.kind === 'hil_egress') && (
           <div className="space-y-3">
             <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">Target ESP32 Pin</label>
+              <label className="block text-[11px] font-semibold text-slate-400 mb-1">Target ESP32 Hardware Pin</label>
               <select
                 value={params.hilPin || (comp.kind === 'hil_ingress' ? 'A0' : 'DAC0')}
-                onChange={(e) => updateComponentParams(comp.id, { hilPin: e.target.value })}
+                onChange={(e) => {
+                  const pin = e.target.value;
+                  let type: HilPinType = 'adc';
+                  if (comp.kind === 'hil_ingress') {
+                    type = pin.startsWith('A') ? 'adc' : 'gpio_in';
+                  } else {
+                    type = pin.startsWith('DAC') ? 'dac' : pin.startsWith('PWM') ? 'pwm' : 'gpio_out';
+                  }
+                  updateComponentParams(comp.id, { hilPin: pin, hilPinType: type });
+                }}
                 className={`w-full px-3 py-1.5 rounded-lg border font-mono text-xs outline-none focus:border-orange-500 ${
                   isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
                 }`}
               >
                 {comp.kind === 'hil_ingress' ? (
                   <>
-                    <option value="A0">A0 (GPIO 36 ADC1_0)</option>
-                    <option value="A1">A1 (GPIO 39 ADC1_3)</option>
-                    <option value="A2">A2 (GPIO 34 ADC1_6)</option>
-                    <option value="A3">A3 (GPIO 35 ADC1_7)</option>
-                    <option value="A4">A4 (GPIO 32 ADC1_4)</option>
-                    <option value="A5">A5 (GPIO 33 ADC1_5)</option>
-                    <option value="D0">D0 (GPIO 4 Digital In)</option>
-                    <option value="D1">D1 (GPIO 5 Digital In)</option>
-                    <option value="D4">D4 (GPIO 13 Digital In)</option>
-                    <option value="D5">D5 (GPIO 14 Digital In)</option>
-                    <option value="D6">D6 (GPIO 15 Digital In)</option>
+                    <option value="A0">A0 (GPIO 36 / VP — 12-Bit ADC1)</option>
+                    <option value="A1">A1 (GPIO 39 / VN — 12-Bit ADC1)</option>
+                    <option value="A2">A2 (GPIO 34 — 12-Bit ADC1)</option>
+                    <option value="A3">A3 (GPIO 35 — 12-Bit ADC1)</option>
+                    <option value="A4">A4 (GPIO 32 — 12-Bit ADC1)</option>
+                    <option value="A5">A5 (GPIO 33 — 12-Bit ADC1)</option>
+                    <option value="D0">D0 (GPIO 13 — Digital In, Pulldown)</option>
+                    <option value="D1">D1 (GPIO 14 — Digital In, Pulldown)</option>
+                    <option value="D4">D4 (GPIO 27 — Digital In, Pulldown)</option>
+                    <option value="D5">D5 (GPIO 16 — Digital In, Pulldown)</option>
+                    <option value="D6">D6 (GPIO 17 — Digital In, Pulldown)</option>
                   </>
                 ) : (
                   <>
-                    <option value="DAC0">DAC0 (GPIO 25 8-bit DAC)</option>
-                    <option value="DAC1">DAC1 (GPIO 26 8-bit DAC)</option>
-                    <option value="PWM0">PWM0 (GPIO 18 5kHz PWM)</option>
-                    <option value="PWM1">PWM1 (GPIO 19 5kHz PWM)</option>
-                    <option value="PWM2">PWM2 (GPIO 21 5kHz PWM)</option>
-                    <option value="PWM3">PWM3 (GPIO 22 5kHz PWM)</option>
-                    <option value="D2">D2 (GPIO 2 Onboard LED)</option>
-                    <option value="D3">D3 (GPIO 23 Digital Out)</option>
-                    <option value="D7">D7 (GPIO 27 Digital Out)</option>
+                    <option value="DAC0">DAC0 (GPIO 25 — True 8-Bit Analog DAC, 0..3.3V)</option>
+                    <option value="DAC1">DAC1 (GPIO 26 — True 8-Bit Analog DAC, 0..3.3V)</option>
+                    <option value="PWM0">PWM0 (GPIO 19 — High-Speed Hardware PWM)</option>
+                    <option value="PWM1">PWM1 (GPIO 22 — High-Speed Hardware PWM)</option>
+                    <option value="D2">D2 (GPIO 12 — Digital Output)</option>
+                    <option value="D3">D3 (GPIO 5 — Digital Output)</option>
                   </>
                 )}
               </select>
+            </div>
+            <div className={`p-2.5 rounded-lg border text-[11px] leading-relaxed ${
+              isDark ? 'bg-slate-950/80 border-slate-800 text-slate-400' : 'bg-slate-100 border-slate-200 text-slate-600'
+            }`}>
+              {comp.kind === 'hil_ingress' ? (
+                <span>
+                  Receives physical analog sensor voltage (0.00V–3.30V) or digital logic from your ESP32 hardware and drives canvas circuit nodes.
+                </span>
+              ) : (
+                <span>
+                  {params.hilPin?.startsWith('DAC') || (!params.hilPin && comp.kind === 'hil_egress') ? (
+                    <strong className="text-orange-400 font-semibold">Continuous Analog Output: </strong>
+                  ) : params.hilPin?.startsWith('PWM') ? (
+                    <strong className="text-amber-400 font-semibold">Hardware High-Speed PWM: </strong>
+                  ) : (
+                    <strong className="text-emerald-400 font-semibold">Digital GPIO Output: </strong>
+                  )}
+                  Measures canvas node voltage and transmits it in real-time (&lt;35ms) to the ESP32 hardware.
+                </span>
+              )}
             </div>
           </div>
         )}
