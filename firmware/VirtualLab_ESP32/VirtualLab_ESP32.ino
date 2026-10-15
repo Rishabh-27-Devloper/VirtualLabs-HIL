@@ -76,11 +76,12 @@ void handleHardwareNavButton() {
     if (reading == LOW) {
       display.nextScreen();
       const char* screenNames[] = {
-        "Page 1/5: Overview",
-        "Page 2/5: Oscilloscope",
-        "Page 3/5: Pin Map",
-        "Page 4/5: Actuators",
-        "Page 5/5: Diagnostics"
+        "Page 1/6: Overview",
+        "Page 2/6: Oscilloscope",
+        "Page 3/6: Pin Map",
+        "Page 4/6: Actuators",
+        "Page 5/6: Diagnostics",
+        "Page 6/6: Screen Test"
       };
       display.notifyEvent(screenNames[display.getScreen()]);
     }

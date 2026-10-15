@@ -25,7 +25,12 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
-#include <Adafruit_ILI9341.h>
+
+#ifdef USE_ST7789_DRIVER
+  #include <Adafruit_ST7789.h>
+#else
+  #include <Adafruit_ILI9341.h>
+#endif
 
 // ─── 16-Bit 565 Color Palette (Industrial Dark Theme) ─────────────────────────
 #define OS_COLOR_BG         0x0842  // Deep Obsidian Navy (#0B0F19)
@@ -61,7 +66,11 @@ struct PinDiagnostic {
 
 class DisplayOS {
 private:
+#ifdef USE_ST7789_DRIVER
+  Adafruit_ST7789* tft;
+#else
   Adafruit_ILI9341* tft;
+#endif
   int csPin, dcPin, rstPin, blPin;
   int currentRotation;
   int scrW, scrH; // Cached screen dimensions
@@ -93,12 +102,16 @@ public:
     dcPin = dc;
     rstPin = rst;
     blPin = bl;
+#ifdef USE_ST7789_DRIVER
+    tft = new Adafruit_ST7789(csPin, dcPin, rstPin);
+#else
     tft = new Adafruit_ILI9341(csPin, dcPin, rstPin);
+#endif
     currentRotation = 0; // Default to Portrait (240x320)
     scrW = 240;
     scrH = 320;
     currentScreen = 0;
-    totalScreens = 5;
+    totalScreens = 6; // 5 Instrument Dashboards + 1 Screen Test Benchmark
     manualPageTriggered = false;
     apScreenRendered = false;
     scopeWriteIdx = 0;
@@ -135,8 +148,12 @@ public:
 
     currentRotation = rotation;
 
+#ifdef USE_ST7789_DRIVER
+    tft->init(240, 320);
+#else
     // Initialize with safe 27 MHz SPI clock for clean signal integrity over jumper wires
     tft->begin(27000000);
+#endif
     tft->setRotation(currentRotation);
 
     scrW = tft->width();
@@ -289,8 +306,9 @@ public:
 
     // Page indicator dots
     tft->setTextSize(1);
+    int dotSpacing = isLandscape() ? 13 : 10;
     for (int p = 0; p < totalScreens; p++) {
-      int x = 8 + (p * 14);
+      int x = 6 + (p * dotSpacing);
       int y = footerY + 9;
       if (p == currentScreen) {
         tft->fillCircle(x, y, 3, OS_COLOR_CYAN);
@@ -301,14 +319,15 @@ public:
 
     // Active Screen Name Label
     tft->setTextColor(OS_COLOR_WHITE, OS_COLOR_PANEL);
-    int labelX = isLandscape() ? 104 : 84;
+    int labelX = isLandscape() ? 104 : 72;
     tft->setCursor(labelX, footerY + 6);
     switch (currentScreen) {
-      case 0: tft->print("1/5 Overview"); break;
-      case 1: tft->print("2/5 Scope   "); break;
-      case 2: tft->print("3/5 Pin Map "); break;
-      case 3: tft->print("4/5 Actuator"); break;
-      case 4: tft->print("5/5 Telemet "); break;
+      case 0: tft->print("1/6 Overview"); break;
+      case 1: tft->print("2/6 Scope   "); break;
+      case 2: tft->print("3/6 Pin Map "); break;
+      case 3: tft->print("4/6 Actuator"); break;
+      case 4: tft->print("5/6 Telemet "); break;
+      case 5: tft->print("6/6 ScrTest "); break;
     }
 
     // Button Navigation Prompt
@@ -913,6 +932,81 @@ public:
     tft->print("READY & LIVE   ");
   }
 
+  // ─── Page 5: Hardware Screen Calibration & Resolution Benchmark ────────────
+  void drawPage5(bool isInitial) {
+    if (!isInitial) return;
+
+    tft->fillScreen(OS_COLOR_BG);
+
+    // 1. Draw absolute perimeter borders (touches pixel 0 and pixel max on all 4 sides!)
+    tft->drawRect(0, 0, scrW, scrH, OS_COLOR_RED);
+    tft->drawRect(1, 1, scrW - 2, scrH - 2, OS_COLOR_GREEN);
+    tft->drawRect(2, 2, scrW - 4, scrH - 4, OS_COLOR_CYAN);
+
+    // 2. Corner-to-corner crosshairs
+    tft->drawLine(0, 0, scrW - 1, scrH - 1, OS_COLOR_BORDER);
+    tft->drawLine(0, scrH - 1, scrW - 1, 0, OS_COLOR_BORDER);
+
+    // 3. Corner Coordinate Labels
+    tft->setTextSize(1);
+    tft->setTextColor(OS_COLOR_RED, OS_COLOR_BG);
+    tft->setCursor(6, 6);
+    tft->print("(0,0)");
+
+    tft->setCursor(scrW - 44, 6);
+    tft->printf("(%d,0)", scrW - 1);
+
+    tft->setCursor(6, scrH - 14);
+    tft->printf("(0,%d)", scrH - 1);
+
+    tft->setCursor(scrW - 56, scrH - 14);
+    tft->printf("(%d,%d)", scrW - 1, scrH - 1);
+
+    // 4. Center Benchmark Information Card
+    int cardW = scrW - 20;
+    int cardH = isLandscape() ? 140 : 170;
+    int cardX = 10;
+    int cardY = (scrH - cardH) / 2;
+
+    tft->drawRoundRect(cardX, cardY, cardW, cardH, 6, OS_COLOR_CYAN);
+    tft->fillRect(cardX + 1, cardY + 1, cardW - 2, cardH - 2, OS_COLOR_PANEL);
+
+    tft->setTextSize(1);
+    tft->setTextColor(OS_COLOR_CYAN, OS_COLOR_PANEL);
+    tft->setCursor(cardX + 8, cardY + 8);
+    tft->print("FULL-SCREEN BENCHMARK");
+
+    tft->setTextColor(OS_COLOR_WHITE, OS_COLOR_PANEL);
+    tft->setCursor(cardX + 8, cardY + 24);
+    tft->printf("Buffer: %d x %d px", scrW, scrH);
+
+    tft->setCursor(cardX + 8, cardY + 38);
+    tft->printf("Mode: Rot %d (%s)", currentRotation, isLandscape() ? "Landscape" : "Portrait");
+
+    tft->setTextColor(OS_COLOR_GREEN, OS_COLOR_PANEL);
+    tft->setCursor(cardX + 8, cardY + 56);
+    tft->print("1. If red border touches");
+    tft->setCursor(cardX + 8, cardY + 68);
+    tft->print("   all 4 edges of glass:");
+    tft->setTextColor(OS_COLOR_CYAN, OS_COLOR_PANEL);
+    tft->setCursor(cardX + 8, cardY + 80);
+    tft->print("   -> 100% of 2.8\" driven!");
+
+    tft->setTextColor(OS_COLOR_AMBER, OS_COLOR_PANEL);
+    tft->setCursor(cardX + 8, cardY + 98);
+    tft->print("2. If black bar on 1 side:");
+    tft->setCursor(cardX + 8, cardY + 110);
+    tft->print("   -> Chip is ST7789!");
+    tft->setCursor(cardX + 8, cardY + 122);
+    tft->print("   -> Use #define USE_ST7789");
+
+    if (!isLandscape()) {
+      tft->setTextColor(OS_COLOR_SLATE, OS_COLOR_PANEL);
+      tft->setCursor(cardX + 8, cardY + 144);
+      tft->print("Press button for next screen");
+    }
+  }
+
   // ─── Special AP Captive Portal Screen (Zero-Flicker: Rendered ONCE) ─────────
   void drawAPSetupScreen(const char* apSSID, const char* apIP) {
     if (apScreenRendered) return; // Only draw ONCE to prevent violent flickering!
@@ -1054,6 +1148,9 @@ public:
         break;
       case 4:
         drawPage4(isInitial, ip, host, port, millis() / 1000, ESP.getFreeHeap());
+        break;
+      case 5:
+        drawPage5(isInitial);
         break;
     }
   }

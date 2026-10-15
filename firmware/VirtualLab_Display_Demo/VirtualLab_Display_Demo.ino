@@ -49,10 +49,17 @@
  * ==============================================================================
  */
 
-#include <Arduino.h>
-#include <SPI.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_ILI9341.h>
+// ─── Display Driver Controller Selection ─────────────────────────────────────
+// 0 = ILI9341 (Standard 2.8" SPI TFT, e.g. Red PCB with SD slot) [DEFAULT]
+// 1 = ST7789  (Some 2.8" modules have ST7789V IC - use if you see an ~80px black unrendered bar)
+#define TFT_DRIVER_TYPE 0
+
+#if TFT_DRIVER_TYPE == 1
+  #define USE_ST7789_DRIVER
+  #include <Adafruit_ST7789.h>
+#else
+  #include <Adafruit_ILI9341.h>
+#endif
 #include "DisplayOS.h"
 
 // ─── TFT Hardware Pinout Configuration ────────────────────────────────────────
@@ -63,7 +70,7 @@
 
 // ─── Display Orientation Setting ──────────────────────────────────────────────
 // 0 = Portrait (240x320)  — Native Vertical / Handheld Instrument [DEFAULT]
-// 1 = Landscape (320x240) — Horizontal Benchtop View
+// 1 = Landscape (320x240) — Horizontal Benchtop View (Full wide 2.8" display)
 // 2 = Portrait Inverted (240x320)
 // 3 = Landscape Inverted (320x240)
 #define TFT_ORIENTATION 0
@@ -97,11 +104,12 @@ void handleNavButton() {
       display.nextScreen();
 
       const char* screenNames[] = {
-        "Page 1/5: Overview Telemetry",
-        "Page 2/5: Mini Scope (10Hz Sine)",
-        "Page 3/5: Pin Auto-Detection Map",
-        "Page 4/5: Actuator Dial Gauges",
-        "Page 5/5: System Diagnostics"
+        "Page 1/6: Overview Telemetry",
+        "Page 2/6: Mini Scope (10Hz Sine)",
+        "Page 3/6: Pin Auto-Detection Map",
+        "Page 4/6: Actuator Dial Gauges",
+        "Page 5/6: System Diagnostics",
+        "Page 6/6: Hardware Screen Benchmark"
       };
       display.notifyEvent(screenNames[display.getScreen()]);
       Serial.printf("[BUTTON] Pressed -> Switched to %s\n", screenNames[display.getScreen()]);
