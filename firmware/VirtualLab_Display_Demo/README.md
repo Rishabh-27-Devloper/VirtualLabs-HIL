@@ -64,10 +64,10 @@ Auto-carousel is **permanently disabled**. The display acts like a professional 
 - **Onboard Button**: The ESP32's onboard **BOOT** button (GPIO 0) is ready to use out of the box with zero extra wiring.
 - **External Enclosure Button**: Connect any tactile push button between **GPIO 0** and **GND**.
 
-### Operation:
-- Press the button to instantly switch to the next dashboard (`1/6` $\to$ `2/6` $\to$ `3/6` $\to$ `4/6` $\to$ `5/6` $\to$ `6/6` $\to$ `1/6`).
-- The display stays rock-solid on the selected screen and updates live waveforms, voltages, and dials with zero flicker.
-- The footer displays the current page index (`1/6: Overview`), the button cue (`[BTN:NEXT]`), and highlights the active page segment along the bottom cyan indicator line.
+### Modern Button Gestures:
+- **Single Click**: Advance to next screen (`1/6` $\to$ `2/6` $\to$ `3/6` $\to$ `4/6` $\to$ `5/6` $\to$ `6/6` $\to$ `1/6`).
+- **Double Click (Quick)**: **Toggle Theme** instantly (**Dark Mode** $\leftrightarrow$ **Light Mode**)!
+- **Long Press (Hold 1s)**: **Toggle Orientation** (**Portrait** $\leftrightarrow$ **Landscape**)!
 
 ---
 
@@ -77,8 +77,8 @@ Auto-carousel is **permanently disabled**. The display acts like a professional 
 Open Arduino IDE and navigate to:
 **Sketch** $\to$ **Include Library** $\to$ **Manage Libraries...**
 Search for and install:
-1. **`Adafruit ST7735 and ST7789 Library`** by Adafruit
-2. **`Adafruit ILI9341`** by Adafruit
+1. **`Adafruit ST7735 and ST7789 Library`** by Adafruit (Required for ST7789 driver)
+2. **`Adafruit ILI9341`** by Adafruit (For legacy ILI9341)
 3. **`Adafruit GFX Library`** by Adafruit
 
 ### Step 2: Open the Sketch
@@ -96,15 +96,19 @@ Press the **Upload** arrow ($\to$). Once flashing completes, open the Serial Mon
 
 ---
 
-## 6. 6 Interactive Lab Dashboards
+## 6. 6 Modern Smartphone-Grade Dashboards
 
-1. **Boot Splash Screen**:
-   - Glowing Cyberpunk card with `"VirtualLab HARDWARE NODE"`.
-   - Cyan animated initialization progress bar.
-2. **6 Dashboards (Switch on Button Press)**:
-   - **Page 0: Dashboard Overview**: Live ADC voltages (A0–A5), Digital I/O states, and Actuators.
-   - **Page 1: Real-Time Mini Oscilloscope**: Real-time $10\text{ Hz}$ sine wave waveform, grid reticle, $V_{\text{pk-pk}}$, and frequency readout.
-   - **Page 2: Smart Pin Auto-Detection Map**: Color-coded badges showing active signal detection (`ACTIVE SENSING`, `TIED TO 3.3V VCC`, `TIED TO 0.0V GND`, `DISCONNECTED`).
-   - **Page 3: Actuator Gauges & PWM Meters**: Live dual analog voltmeters for DAC0/DAC1 and dynamic PWM duty bars.
-   - **Page 4: System Telemetry & Diagnostics**: Live uptime counter, available Free SRAM heap, and dual-core status.
-   - **Page 5: Hardware Screen Calibration Benchmark**: Draws red/green/cyan boundary rectangles at pixel `(0,0)` to `(W-1, H-1)` and corner markers to verify that 100% of the physical 2.8" glass is actively driven.
+1. **Top Status Bar (Every Screen)**:
+   - Digital clock, brand pill badge (`VL-HIL 2.8"`), 4-bar stepped Wi-Fi signal icon, battery level icon, and live link badge (`● LIVE`).
+2. **Top App Bar**:
+   - Bold screen titles, subtitle breadcrumbs, and hairline border dividers.
+3. **6 Dashboards (Switch on Button Press)**:
+   - **Page 0: Telemetry Overview**: Rounded ADC voltage cards with level bars, 5 Digital tiles, and Actuator egress.
+   - **Page 1: Waveform Studio**: Real-time $10\text{ Hz}$ sine wave waveform, soft grid reticle, $V_{\text{pk-pk}}$, and frequency readout.
+   - **Page 2: Smart Pin Map**: Color-coded badges showing active signal detection (`ACTIVE SENSING`, `TIED TO 3.3V`, `TIED TO GND`, `FLOATING`).
+   - **Page 3: Actuator Controls**: Live dual analog voltmeters for DAC0/DAC1 and dynamic PWM duty bars.
+   - **Page 4: Device Diagnostics**: Grouped iOS-style card showing Local IP, Free SRAM heap with progress bar, and uptime.
+   - **Page 5: Mobile Web Settings & Scannable QR Code**:
+     - High-contrast pure white card with a **scannable 29x29 QR code** pointing to `http://192.168.4.1/settings`.
+     - Point your smartphone camera at the screen to instantly open the mobile control panel.
+     - On-screen toggles for Dark/Light Theme, Screen Orientation, and Driver.

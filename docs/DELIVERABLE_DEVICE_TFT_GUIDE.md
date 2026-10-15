@@ -140,15 +140,20 @@ The graphics engine natively supports both orientations:
 ### Page 4: System Diagnostics & Network Telemetry
 - Local IP address, Subnet, and Gateway.
 - Target cloud server (`virtuallabs-hil.onrender.com:443`) and WebSocket link latency ($<35\text{ ms}$).
-- Free SRAM heap memory and dual-core FreeRTOS task status.
+- Free SRAM heap memory with graphic progress meter and dual-core FreeRTOS task status.
 - System uptime counter (`HH:MM:SS`).
 
-### 4.6 Push-Button Screen Navigation (Zero Auto-Carousel)
-To give you total hands-on control over the physical instrument, DisplayOS uses interactive push-button navigation via **GPIO 0**:
-- **Zero Extra Wiring Required**: Uses the onboard **BOOT** button already present on the ESP32 development board!
-- **External Enclosure Button**: Alternatively, mount an external tactile switch on your 3D-printed device casing wired between **GPIO 0** and **GND** (internal pullup is enabled).
-- **Press Button**: Instantly advances to the **Next Screen** (`1/5` $\to$ `2/5` $\to$ `3/5` $\to$ `4/5` $\to$ `5/5` $\to$ `1/5`).
-- The bottom footer displays the active screen index and title (e.g. `1/5 Overview`), the button cue `[BTN:NEXT]`, and highlights the current page's segment along the bottom cyan indicator line.
+### Page 5: Mobile Web Settings & Scannable QR Code
+- **Scannable ISO/IEC 18004 29x29 QR Code**: Point any smartphone camera at the screen to immediately launch the web control panel (`http://192.168.4.1/settings`).
+- **Interactive On-Screen Status**: Displays current Theme mode (`Dark` / `Light`), Screen orientation (`Portrait` / `Landscape`), and active hardware driver.
+- **Direct Web Access**: URL prominently printed for quick manual browser entry.
+
+### 4.6 Smartphone Gesture Engine (Single BOOT Button Navigation)
+To give you total hands-on control over the physical instrument with zero touchscreens:
+- **Single Click**: Advance to the **Next Screen** (`1/6` $\to$ `2/6` $\to$ `3/6` $\to$ `4/6` $\to$ `5/6` $\to$ `6/6` $\to$ `1/6`).
+- **Double Click (Quick)**: **Toggle Theme** instantly (**Dark Mode** $\leftrightarrow$ **Light Mode**)!
+- **Long Press (Hold 1s)**: **Toggle Orientation** (**Portrait** $\leftrightarrow$ **Landscape**)!
+- **Bottom Navigation Dock**: Displays capsule indicator dots (`● ○ ○ ○ ○ ○`), active page label (`1/6 Telemetry`), and an iOS-style centered home bar.
 
 ---
 
