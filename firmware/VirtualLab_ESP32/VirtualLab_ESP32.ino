@@ -60,7 +60,47 @@ const int TFT_RST  = 4;  // Reset (-1 if tied to ESP32 EN)
 const int TFT_MOSI = 23; // VSPI MOSI (Hardware SPI)
 const int TFT_SCK  = 18; // VSPI SCK (Hardware SPI)
 const int TFT_LED  = 21; // Backlight control (or tie to 3.3V)
+const int HW_BTN_NAV = 0; // GPIO 0 (Onboard BOOT button, or external tactile button -> GND)
 DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
+
+// Navigation Button Debouncing & Long Press Detection
+bool lastBtnReading = HIGH;
+bool btnState = HIGH;
+unsigned long lastBtnDebounce = 0;
+unsigned long btnPressStart = 0;
+bool btnHeldHandled = false;
+
+void handleHardwareNavButton() {
+  int reading = digitalRead(HW_BTN_NAV);
+  if (reading != lastBtnReading) {
+    lastBtnDebounce = millis();
+  }
+  if ((millis() - lastBtnDebounce) > 35) {
+    if (reading != btnState) {
+      btnState = reading;
+      if (btnState == LOW) {
+        btnPressStart = millis();
+        btnHeldHandled = false;
+      } else {
+        unsigned long dur = millis() - btnPressStart;
+        if (!btnHeldHandled && dur >= 35 && dur < 1000) {
+          display.nextScreen();
+          display.setAutoCycle(false);
+          display.notifyEvent("[HOLD] Auto-Cycle Paused");
+        }
+      }
+    }
+  }
+  if (btnState == LOW && !btnHeldHandled) {
+    if (millis() - btnPressStart >= 1000) {
+      btnHeldHandled = true;
+      bool newState = !display.isAutoCycleEnabled();
+      display.setAutoCycle(newState);
+      display.notifyEvent(newState ? "[AUTO] Auto-Cycle Resumed" : "[HOLD] Auto-Cycle Paused");
+    }
+  }
+  lastBtnReading = reading;
+}
 #endif
 
 // ─── Hardware Pin Definitions ────────────────────────────────
@@ -428,9 +468,18 @@ void TaskHardware(void * pvParameters) {
   pinMode(HW_D2, OUTPUT);
   pinMode(HW_D3, OUTPUT);
 
+#if ENABLE_TFT_DISPLAY
+  pinMode(HW_BTN_NAV, INPUT_PULLUP);
+#endif
+
   unsigned long lastDisplayTick = 0;
 
   for (;;) {
+#if ENABLE_TFT_DISPLAY
+    // Service screen navigation push button (Short press = Next Screen/HOLD, Long press = Auto-Cycle)
+    handleHardwareNavButton();
+#endif
+
     // 1. Read Analog ADC Inputs (12-bit: 0..4095 -> 0..3.3V)
     float v0 = (analogRead(HW_ADC0) / 4095.0f) * 3.3f;
     float v1 = (analogRead(HW_ADC1) / 4095.0f) * 3.3f;

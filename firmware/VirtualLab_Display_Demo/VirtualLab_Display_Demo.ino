@@ -25,7 +25,7 @@
  *   4. Zero-Flicker differential UI rendering
  *
  * ==============================================================================
- * HARDWARE WIRING GUIDE (ESP32 VSPI Hardware Bus):
+ * HARDWARE WIRING GUIDE (ESP32 VSPI Hardware Bus & Push Button):
  * ==============================================================================
  *   TFT Pin Name     ESP32 Pin     Description / Function
  *   ----------------------------------------------------------------------------
@@ -38,6 +38,10 @@
  *   SCK / CLK        GPIO 18       Hardware VSPI SCK (Serial Clock)
  *   LED / BL         GPIO 21       Backlight Control (or tie directly to 3.3V)
  *   SDO / MISO       Not Connected Display is write-only
+ *   ----------------------------------------------------------------------------
+ *   Push Button      GPIO 0 (BOOT) Press to Switch Screen & HOLD (Freeze Carousel)
+ *                                  Hold 1 sec to Resume Auto-Carousel.
+ *                                  (Works with onboard BOOT button or external button -> GND)
  * ==============================================================================
  * REQUIRED ARDUINO LIBRARIES:
  *   1. "Adafruit ILI9341" by Adafruit
@@ -58,8 +62,77 @@
 #define TFT_RST    4  // Reset (-1 if hardwired to ESP32 EN pin)
 #define TFT_LED   21  // Backlight LED (or hardwired to 3.3V)
 
+// ─── Push Button Screen Navigation Configuration ──────────────────────────────
+// GPIO 0 connects to the onboard "BOOT" button present on almost every ESP32 board.
+// You can also connect an external tactile push button between GPIO 0 and GND!
+#define PIN_BUTTON_NAV 0
+
 // Instantiate DisplayOS Engine
 DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
+
+// ─── Button Debounce & Long-Press State Machine ────────────────────────────────
+bool lastButtonReading = HIGH;
+bool buttonState = HIGH;
+unsigned long lastDebounceTime = 0;
+unsigned long buttonPressStartTime = 0;
+bool buttonHeld = false;
+const unsigned long DEBOUNCE_DELAY_MS = 35;
+const unsigned long LONG_PRESS_MS = 1000; // 1.0 second for Long Press
+
+void setupNavButton() {
+  pinMode(PIN_BUTTON_NAV, INPUT_PULLUP);
+}
+
+void handleNavButton() {
+  int reading = digitalRead(PIN_BUTTON_NAV);
+
+  if (reading != lastButtonReading) {
+    lastDebounceTime = millis();
+  }
+
+  if ((millis() - lastDebounceTime) > DEBOUNCE_DELAY_MS) {
+    if (reading != buttonState) {
+      buttonState = reading;
+
+      // Button just pressed down (active LOW)
+      if (buttonState == LOW) {
+        buttonPressStartTime = millis();
+        buttonHeld = false;
+      } 
+      // Button just released
+      else {
+        unsigned long pressDuration = millis() - buttonPressStartTime;
+        if (!buttonHeld && pressDuration >= DEBOUNCE_DELAY_MS && pressDuration < LONG_PRESS_MS) {
+          // --- SHORT PRESS: Switch to next screen & pause auto-carousel ---
+          display.nextScreen();
+          display.setAutoCycle(false);
+          display.notifyEvent("[HOLD] Auto-Cycle Paused");
+          Serial.printf("[BUTTON] Short Press: Switched to Screen %d (HOLD mode)\n", display.getScreen());
+        }
+      }
+    }
+  }
+
+  // Check for Long Press while button is held down
+  if (buttonState == LOW && !buttonHeld) {
+    if (millis() - buttonPressStartTime >= LONG_PRESS_MS) {
+      buttonHeld = true; // Mark as handled so release doesn't trigger short press
+
+      // --- LONG PRESS: Toggle Auto-Carousel On/Off ---
+      bool newState = !display.isAutoCycleEnabled();
+      display.setAutoCycle(newState);
+      if (newState) {
+        display.notifyEvent("[AUTO] Auto-Cycle Resumed");
+        Serial.println(F("[BUTTON] Long Press: Auto-Cycle RESUMED"));
+      } else {
+        display.notifyEvent("[HOLD] Auto-Cycle Paused");
+        Serial.println(F("[BUTTON] Long Press: Auto-Cycle PAUSED"));
+      }
+    }
+  }
+
+  lastButtonReading = reading;
+}
 
 // ─── Simulation State & Synthetic Data Generators ─────────────────────────────
 float aChannels[6] = { 0.0f, 3.3f, 0.0f, 1.5f, 1.45f, 2.50f };
@@ -111,10 +184,17 @@ void setup() {
   Serial.println(F("------------------------------------------------------"));
   Serial.println(F("Booting DisplayOS Graphic Engine..."));
 
+  // Configure Push Button Navigation
+  setupNavButton();
+
   // Initialize DisplayOS (Starts SPI, clears screen, renders splash screen)
   display.begin();
 
   Serial.println(F("DisplayOS Initialized successfully!"));
+  Serial.println(F("Navigation Controls:"));
+  Serial.println(F("  - Short Press (BOOT / GPIO 0): Switch to Next Screen & Freeze Auto-Carousel (HOLD Mode)"));
+  Serial.println(F("  - Long Press (1s): Toggle / Resume Auto-Carousel"));
+  Serial.println(F("------------------------------------------------------"));
   Serial.println(F("Now cycling through 5 interactive dashboard screens:"));
   Serial.println(F("  [0] Overview Telemetry (ADC, Digital, Actuators)"));
   Serial.println(F("  [1] Real-Time Mini Oscilloscope (10Hz Sine Wave)"));
@@ -128,6 +208,9 @@ void setup() {
 // LOOP: Real-Time Signal Synthesis & Zero-Flicker Screen Refresh
 // ==============================================================================
 void loop() {
+  // Service Navigation Push Button (Short press = Next Screen/HOLD, Long press = Auto-Cycle)
+  handleNavButton();
+
   unsigned long nowMillis = millis();
   unsigned long nowMicros = micros();
   float t = nowMillis / 1000.0f; // Current simulation time in seconds
@@ -193,7 +276,8 @@ void loop() {
   );
 
   // ─── 3. Event Notification Toast Banner Simulator ───────────────────────────
-  if (nowMillis - lastToastMillis >= TOAST_INTERVAL_MS) {
+  // Fire periodic mock toasts only during auto-cycle so manual HOLD view isn't interrupted
+  if (display.isAutoCycleEnabled() && (nowMillis - lastToastMillis >= TOAST_INTERVAL_MS)) {
     lastToastMillis = nowMillis;
     display.notifyEvent(DEMO_TOASTS[toastSequenceIndex]);
     Serial.printf("[EVENT TOAST] %s\n", DEMO_TOASTS[toastSequenceIndex]);

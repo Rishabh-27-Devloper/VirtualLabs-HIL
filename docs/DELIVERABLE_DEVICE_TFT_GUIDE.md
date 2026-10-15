@@ -38,6 +38,7 @@ Instead of operating as a "headless" blind black box, the device runs **DisplayO
 |---|---|---|
 | **Microcontroller** | ESP32 WROOM-32 / DevKit v1 (30 or 38 pins) | Dual-core 240 MHz compute engine with Wi-Fi & hardware ADC/DAC |
 | **Color Display** | 2.8-inch TFT LCD Module (ILI9341 controller, SPI, non-touch) | 240x320 resolution, vibrant 16-bit 65K color graphics |
+| **Push Button** | Tactile Push Button (or use onboard BOOT button) | Screen navigation & auto-carousel freeze/hold control |
 | **Connecting Wires** | Female-to-Female jumper wires or PCB ribbon cable | Connects display header to ESP32 pins |
 | **Enclosure (Optional)** | 3D-printed enclosure or transparent acrylic case | Packages the unit into a finished, portable lab instrument |
 | **Power Supply** | Standard Micro-USB / USB-C 5V 1A adapter | Powers ESP32 and TFT backlight |
@@ -48,9 +49,9 @@ Instead of operating as a "headless" blind black box, the device runs **DisplayO
 
 The SPI display connects to the ESP32's native **VSPI hardware bus** to deliver 40 MHz high-speed refresh rates with zero screen flicker.
 
-### 3.1 TFT LCD Pin Connections (ILI9341 SPI)
+### 3.1 TFT LCD Pin Connections (ILI9341 SPI & Navigation Button)
 
-| 2.8" TFT Pin | ESP32 GPIO | Description / Notes |
+| 2.8" TFT Pin / Control | ESP32 GPIO | Description / Notes |
 |---|---|---|
 | **VCC** | **3.3V** or **5V** | If module has onboard 3.3V LDO regulator (red PCB), connect to 5V or 3.3V. |
 | **GND** | **GND** | Common Ground |
@@ -61,6 +62,7 @@ The SPI display connects to the ESP32's native **VSPI hardware bus** to deliver 
 | **SCK / CLK** | **GPIO 18** | VSPI Hardware Serial Clock |
 | **LED / BL** | **GPIO 21** or **3.3V** | Backlight control (Wired to GPIO 21 for PWM dimming, or direct 3.3V for max brightness) |
 | **SDO / MISO** | *Not Connected* | Display is write-only; leaving disconnected frees an extra ESP32 GPIO! |
+| **Push Button** | **GPIO 0 (BOOT)** | Press to advance screen & HOLD. Long press (1s) to resume auto-carousel. (One leg to GPIO 0, other to GND; internal pullup enabled). |
 
 ---
 
@@ -127,6 +129,18 @@ Every **4.5 seconds**, the display smoothly cycles to the next specialized scree
 - Target cloud server (`virtuallabs-hil.onrender.com:443`) and WebSocket link latency ($<35\text{ ms}$).
 - Free SRAM heap memory and dual-core FreeRTOS task status.
 - System uptime counter (`HH:MM:SS`).
+
+### 4.6 Push Button Navigation & Auto-Carousel Freeze (`[AUTO]` vs `[HOLD]`)
+To give you total hands-on control over the physical instrument, DisplayOS supports interactive push-button navigation via **GPIO 0**:
+- **Zero Extra Wiring Required**: Uses the onboard **BOOT** button already present on the ESP32 development board!
+- **External Enclosure Button**: Alternatively, mount an external tactile switch on your 3D-printed device casing wired between **GPIO 0** and **GND** (internal pullup is enabled).
+- **Short Click**:
+  - Immediately advances to the **Next Screen**.
+  - **Freezes Auto-Carousel (HOLD Mode)** so you can inspect an active waveform, verify pin diagnostics, or monitor telemetry for as long as you need without interruption.
+  - Visual status badge changes to amber **`[HOLD]`** with a solid bottom indicator line.
+- **Long Press (1 Second)**:
+  - **Resumes Auto-Carousel (`[AUTO]`)**.
+  - Restores the animated cyan countdown progress bar and auto-rotates through all 5 dashboards every 4.5 seconds.
 
 ---
 

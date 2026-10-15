@@ -79,6 +79,10 @@ private:
   PinDiagnostic diagA[6];
   int diagD[5];
 
+  // Auto-Cycle and Navigation Control
+  bool autoCycleEnabled;
+  bool manualPageTriggered;
+
   // Toast / Notification Banner State
   char toastMessage[48];
   unsigned long toastExpiresAt;
@@ -95,6 +99,8 @@ public:
     totalScreens = 5;
     lastPageSwitch = 0;
     pageDurationMs = 4500; // 4.5 seconds per screen
+    autoCycleEnabled = true;
+    manualPageTriggered = false;
     lastScopeUpdate = 0;
     scopeWriteIdx = 0;
     vMinScope = 3.3f;
@@ -230,7 +236,7 @@ public:
     // Page indicator dots: [● ○ ○ ○ ○]
     tft->setTextSize(1);
     for (int p = 0; p < totalScreens; p++) {
-      int x = 12 + (p * 20);
+      int x = 10 + (p * 18);
       int y = 224;
       if (p == currentScreen) {
         tft->fillCircle(x, y + 4, 4, OS_COLOR_CYAN);
@@ -241,19 +247,79 @@ public:
 
     // Screen Name Label
     tft->setTextColor(OS_COLOR_SLATE, OS_COLOR_PANEL);
-    tft->setCursor(120, 224);
+    tft->setCursor(104, 224);
     switch (currentScreen) {
-      case 0: tft->print("Dashboard Overview"); break;
-      case 1: tft->print("Real-Time Scope (DAC0)"); break;
-      case 2: tft->print("Pin Auto-Detection Map"); break;
-      case 3: tft->print("Actuators & Gauges"); break;
-      case 4: tft->print("System & Diagnostics"); break;
+      case 0: tft->print("Overview  "); break;
+      case 1: tft->print("Scope 10Hz"); break;
+      case 2: tft->print("Pin Map   "); break;
+      case 3: tft->print("Actuators "); break;
+      case 4: tft->print("Telemetry "); break;
     }
 
-    // Auto-Cycle countdown progress bar at bottom line (Y=238)
-    int fillW = constrain((int)(progressPct * 320.0f), 0, 320);
-    tft->drawFastHLine(0, 239, fillW, OS_COLOR_CYAN);
-    tft->drawFastHLine(fillW, 239, 320 - fillW, OS_COLOR_BORDER);
+    // Carousel Mode Indicator: [AUTO] in Green or [HOLD] in Amber
+    tft->setCursor(174, 224);
+    if (autoCycleEnabled) {
+      tft->setTextColor(OS_COLOR_GREEN, OS_COLOR_PANEL);
+      tft->print("[AUTO]");
+    } else {
+      tft->setTextColor(OS_COLOR_AMBER, OS_COLOR_PANEL);
+      tft->print("[HOLD]");
+    }
+
+    // Navigation Button Cue
+    tft->setTextColor(OS_COLOR_SLATE, OS_COLOR_PANEL);
+    tft->setCursor(218, 224);
+    tft->print("IO0:NEXT");
+
+    // Auto-Cycle countdown progress bar at bottom line (Y=239)
+    if (autoCycleEnabled) {
+      int fillW = constrain((int)(progressPct * 320.0f), 0, 320);
+      tft->drawFastHLine(0, 239, fillW, OS_COLOR_CYAN);
+      tft->drawFastHLine(fillW, 239, 320 - fillW, OS_COLOR_BORDER);
+    } else {
+      // In HOLD mode, draw a solid amber accent line indicating frozen page
+      tft->drawFastHLine(0, 239, 320, OS_COLOR_AMBER);
+    }
+  }
+
+  // ─── Manual Screen Navigation & Carousel Control ──────────
+  void nextScreen() {
+    currentScreen = (currentScreen + 1) % totalScreens;
+    manualPageTriggered = true;
+    lastPageSwitch = millis();
+  }
+
+  void prevScreen() {
+    currentScreen = (currentScreen - 1 + totalScreens) % totalScreens;
+    manualPageTriggered = true;
+    lastPageSwitch = millis();
+  }
+
+  void setScreen(int screenIndex) {
+    if (screenIndex >= 0 && screenIndex < totalScreens) {
+      currentScreen = screenIndex;
+      manualPageTriggered = true;
+      lastPageSwitch = millis();
+    }
+  }
+
+  int getScreen() const {
+    return currentScreen;
+  }
+
+  void setAutoCycle(bool enabled) {
+    autoCycleEnabled = enabled;
+    if (enabled) {
+      lastPageSwitch = millis();
+    }
+  }
+
+  void toggleAutoCycle() {
+    setAutoCycle(!autoCycleEnabled);
+  }
+
+  bool isAutoCycleEnabled() const {
+    return autoCycleEnabled;
   }
 
   // ─── Toast Notification System ────────────────────────────
@@ -725,11 +791,15 @@ public:
 
     unsigned long now = millis();
 
-    // Auto-Cycle Timer
+    // Auto-Cycle and Manual Page Logic
     float progress = (now - lastPageSwitch) / (float)pageDurationMs;
     bool initialRender = false;
 
-    if (now - lastPageSwitch >= pageDurationMs) {
+    if (manualPageTriggered) {
+      manualPageTriggered = false;
+      initialRender = true;
+      progress = 0.0f;
+    } else if (autoCycleEnabled && (now - lastPageSwitch >= pageDurationMs)) {
       lastPageSwitch = now;
       currentScreen = (currentScreen + 1) % totalScreens;
       initialRender = true;
