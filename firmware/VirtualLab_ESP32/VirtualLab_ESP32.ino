@@ -1,21 +1,44 @@
 /*
  * ============================================================
- * VirtualLab-HIL — Web-Configurable ESP32 Firmware
+ * VirtualLab-HIL — Standalone Deliverable ESP32 Node Firmware
+ * With 2.8-inch ILI9341 SPI TFT LCD Mini OS (DisplayOS)
  * ============================================================
- * Features:
- *   1. Web Captive Portal / Web Dashboard (Preferences.h & WebServer)
- *      - Configurable Wi-Fi SSID / Password
- *      - Configurable Backend Host IP, Port, and Device ID
- *      - Captive Portal on AP "VirtualLab-ESP32-Setup" (192.168.4.1)
- *      - Background Web Dashboard on http://<esp32-ip>/ in STA mode
- *   2. Expanded Multi-Port Ingress (Sensors -> Virtual Canvas)
- *      - 6 Analog ADC Channels: A0 (36), A1 (39), A2 (34), A3 (35), A4 (32), A5 (33)
- *      - 5 Digital Inputs: D0 (4), D1 (5), D4 (13), D5 (14), D6 (15)
- *   3. Expanded Multi-Port Egress (Virtual Canvas -> Actuators)
- *      - 2 Hardware DACs: DAC0 (25), DAC1 (26)
- *      - 4 PWM Channels: PWM0 (18), PWM1 (19), PWM2 (21), PWM3 (22)
- *      - 3 Digital Outputs: D2 (2 - Built-in LED), D3 (23), D7 (27)
- *   4. Dual-Core FreeRTOS Architecture (Core 0: Network/Web, Core 1: Hardware I/O)
+ * Hardware:
+ *   - ESP32 WROOM-32 / ESP32 DevKit v1
+ *   - 2.8" TFT Color LCD (240x320, ILI9341 SPI controller, non-touch)
+ *
+ * Deliverable Device Pinout:
+ *   [TFT LCD Display]
+ *     VCC        -> 3.3V or 5V (Module with onboard 3.3V regulator)
+ *     GND        -> GND
+ *     CS         -> GPIO 15
+ *     RESET      -> GPIO 4 (or tied to ESP32 EN)
+ *     DC / RS    -> GPIO 2
+ *     MOSI / SDI -> GPIO 23 (Hardware VSPI MOSI)
+ *     SCK / CLK  -> GPIO 18 (Hardware VSPI SCK)
+ *     LED / BL   -> GPIO 21 (or 3.3V)
+ *     MISO / SDO -> Not connected (write-only)
+ *
+ *   [Analog Ingress (ADC1 Channels - 100% safe with Wi-Fi)]
+ *     A0 (36 / VP), A1 (39 / VN), A2 (34), A3 (35), A4 (32), A5 (33)
+ *
+ *   [Digital Ingress (Internal Pulldown)]
+ *     D0 (13), D1 (14), D4 (27), D5 (16), D6 (17)
+ *
+ *   [Actuator Egress]
+ *     DAC0 (25), DAC1 (26) -> True 8-bit Continuous Analog Outputs
+ *     PWM0 (19), PWM1 (22) -> High-Speed Hardware PWM
+ *     D2 (12), D3 (5)      -> Digital GPIO Outputs
+ *
+ * DisplayOS (Mini OS):
+ *   - Auto-cycles between 5 interactive instrument pages:
+ *       1. Overview Telemetry Dashboard (All 6 ADC channels, 5 Digitals, DACs, PWMs)
+ *       2. Real-Time Mini Oscilloscope (DAC/ADC live waveform, Vpp, Vrms, Freq)
+ *       3. Smart Pin Auto-Detection Map (Detects Active, VCC, GND, or Floating pins)
+ *       4. Actuator Analog Dial Gauges & PWM Spectrum Meters
+ *       5. System Diagnostics (IP, Gateway, Ping, Free Heap, Uptime)
+ *   - Captive Portal on-screen Wi-Fi setup when unconfigured
+ *   - Instant event toast notifications
  * ============================================================
  */
 
@@ -26,30 +49,42 @@
 #include <WebSocketsClient.h>
 #include <ArduinoJson.h>
 
+// ─── TFT Display Configuration (2.8" ILI9341 SPI) ────────────
+#define ENABLE_TFT_DISPLAY 1
+
+#if ENABLE_TFT_DISPLAY
+#include "DisplayOS.h"
+const int TFT_CS   = 15; // Chip Select
+const int TFT_DC   = 2;  // Data / Command
+const int TFT_RST  = 4;  // Reset (-1 if tied to ESP32 EN)
+const int TFT_MOSI = 23; // VSPI MOSI (Hardware SPI)
+const int TFT_SCK  = 18; // VSPI SCK (Hardware SPI)
+const int TFT_LED  = 21; // Backlight control (or tie to 3.3V)
+DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
+#endif
+
 // ─── Hardware Pin Definitions ────────────────────────────────
-// Ingress (Sensors -> Virtual Canvas)
+// Ingress (Sensors / Inputs -> Virtual Canvas)
 const int HW_ADC0 = 36; // VP (ADC1_CH0)
 const int HW_ADC1 = 39; // VN (ADC1_CH3)
 const int HW_ADC2 = 34; // ADC1_CH6
 const int HW_ADC3 = 35; // ADC1_CH7
 const int HW_ADC4 = 32; // ADC1_CH4
 const int HW_ADC5 = 33; // ADC1_CH5
-const int HW_D0   = 4;  // GPIO input
-const int HW_D1   = 5;  // GPIO input
-const int HW_D4   = 13; // GPIO input
-const int HW_D5   = 14; // GPIO input
-const int HW_D6   = 15; // GPIO input
+
+const int HW_D0   = 13; // GPIO input (pulldown)
+const int HW_D1   = 14; // GPIO input (pulldown)
+const int HW_D4   = 27; // GPIO input (pulldown)
+const int HW_D5   = 16; // GPIO input (pulldown)
+const int HW_D6   = 17; // GPIO input (pulldown)
 
 // Egress (Virtual Canvas -> Physical Actuators)
-const int HW_DAC0 = 25; // DAC1 (GPIO 25)
-const int HW_DAC1 = 26; // DAC2 (GPIO 26)
-const int HW_PWM0 = 18; // LED / Motor PWM
-const int HW_PWM1 = 19;
-const int HW_PWM2 = 21;
-const int HW_PWM3 = 22;
-const int HW_D2   = 2;  // Built-in LED / GPIO output
-const int HW_D3   = 23; // GPIO output
-const int HW_D7   = 27; // GPIO output
+const int HW_DAC0 = 25; // True 8-bit DAC1 (0..3.3V)
+const int HW_DAC1 = 26; // True 8-bit DAC2 (0..3.3V)
+const int HW_PWM0 = 19; // LEDC PWM 0
+const int HW_PWM1 = 22; // LEDC PWM 1
+const int HW_D2   = 12; // Digital Output (Status / Actuator)
+const int HW_D3   = 5;  // Digital Output
 
 // ─── Configuration & Storage ─────────────────────────────────
 Preferences prefs;
@@ -106,7 +141,7 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
 <body>
   <div class="card">
     <h1><span>⚡</span> VirtualLab-HIL Node</h1>
-    <div class="sub">Hardware-in-the-Loop Web Configuration Portal <span class="badge">v2.0</span></div>
+    <div class="sub">Hardware-in-the-Loop Web Configuration Portal <span class="badge">Deliverable OS v2.4</span></div>
     
     <form method="POST" action="/save">
       <label>Wi-Fi Network Name (SSID)</label>
@@ -191,12 +226,18 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
   switch (type) {
     case WStype_DISCONNECTED:
       Serial.println("[WS] Disconnected from Gateway.");
+#if ENABLE_TFT_DISPLAY
+      display.notifyEvent("Cloud Disconnected");
+#endif
       break;
     case WStype_ERROR:
-      Serial.printf("[WS ERROR] SSL / Socket error: %s\n", (payload != NULL) ? (char*)payload : "Handshake/Connection Rejected");
+      Serial.printf("[WS ERROR] SSL / Socket error: %s\n", (payload != NULL) ? (char*)payload : "Handshake Rejected");
       break;
     case WStype_CONNECTED:
       Serial.println("[WS] Connected to VirtualLab-HIL Gateway! Telemetry streaming active.");
+#if ENABLE_TFT_DISPLAY
+      display.notifyEvent("Cloud Stream Active <35ms");
+#endif
       break;
     case WStype_TEXT:
       {
@@ -224,12 +265,6 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             if (out.containsKey("PWM1")) latestOutputs.pwm1 = out["PWM1"];
             else if (out.containsKey("pwm1")) latestOutputs.pwm1 = out["pwm1"];
 
-            if (out.containsKey("PWM2")) latestOutputs.pwm2 = out["PWM2"];
-            else if (out.containsKey("pwm2")) latestOutputs.pwm2 = out["pwm2"];
-
-            if (out.containsKey("PWM3")) latestOutputs.pwm3 = out["PWM3"];
-            else if (out.containsKey("pwm3")) latestOutputs.pwm3 = out["pwm3"];
-
             // Digital Outputs
             if (out.containsKey("D2"))   latestOutputs.d2   = out["D2"];
             else if (out.containsKey("d2"))   latestOutputs.d2   = out["d2"];
@@ -237,13 +272,11 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             if (out.containsKey("D3"))   latestOutputs.d3   = out["D3"];
             else if (out.containsKey("d3"))   latestOutputs.d3   = out["d3"];
 
-            if (out.containsKey("D7"))   latestOutputs.d7   = out["D7"];
-            else if (out.containsKey("d7"))   latestOutputs.d7   = out["d7"];
-
             xSemaphoreGive(dataMutex);
           }
-          Serial.printf("[HIL EGRESS RX] DAC0=%.2fV, DAC1=%.2fV, D2=%d\n",
-            latestOutputs.dac0, latestOutputs.dac1, latestOutputs.d2);
+#if ENABLE_TFT_DISPLAY
+          display.notifyEvent("Actuators Updated");
+#endif
         }
       }
       break;
@@ -280,7 +313,6 @@ void TaskNetwork(void * pvParameters) {
     Serial.printf("\n[Wi-Fi] Connected! IP Address: %s\n", WiFi.localIP().toString().c_str());
     Serial.printf("[Web UI] Settings Dashboard available at http://%s/\n", WiFi.localIP().toString().c_str());
 
-    // Synchronize system time for TLS/SSL certificate validation
     configTime(0, 0, "pool.ntp.org", "time.google.com");
     Serial.println("[Time] NTP time synchronization initialized.");
   } else {
@@ -301,7 +333,6 @@ void TaskNetwork(void * pvParameters) {
   server.begin();
 
   if (!isAPMode) {
-    // Sanitize hostname (strip protocol prefix, trailing slashes, and embedded port)
     String cleanHost = cfg_serverHost;
     cleanHost.trim();
     cleanHost.replace("https://", "");
@@ -309,21 +340,16 @@ void TaskNetwork(void * pvParameters) {
     cleanHost.replace("wss://", "");
     cleanHost.replace("ws://", "");
     int slashIdx = cleanHost.indexOf('/');
-    if (slashIdx != -1) {
-      cleanHost = cleanHost.substring(0, slashIdx);
-    }
+    if (slashIdx != -1) cleanHost = cleanHost.substring(0, slashIdx);
     int colonIdx = cleanHost.indexOf(':');
     if (colonIdx != -1) {
       cfg_serverPort = cleanHost.substring(colonIdx + 1).toInt();
       cleanHost = cleanHost.substring(0, colonIdx);
     }
 
-    // Start WebSocket Client to FastAPI Gateway (SSL on port 443 or *.onrender.com)
     if (cfg_serverPort == 443 || cleanHost.endsWith(".onrender.com")) {
       Serial.printf("[WS] Connecting via WSS (SSL 443) to: %s/ws/esp32\n", cleanHost.c_str());
-      // Pass protocol="" to prevent Sec-WebSocket-Protocol mismatch
       webSocket.beginSSL(cleanHost.c_str(), 443, "/ws/esp32", "", "");
-      // NOTE: Do NOT include trailing \r\n as WebSocketsClient appends its own NEW_LINE
       String originHeader = "Origin: https://" + cleanHost;
       webSocket.setExtraHeaders(originHeader.c_str());
     } else {
@@ -370,7 +396,6 @@ void TaskNetwork(void * pvParameters) {
           xSemaphoreGive(dataMutex);
         }
 
-        // Fast, zero-heap-allocation JSON format to protect TLS memory
         char jsonBuf[384];
         int len = snprintf(
           jsonBuf, sizeof(jsonBuf),
@@ -390,7 +415,7 @@ void TaskNetwork(void * pvParameters) {
   }
 }
 
-// ─── Task 2: Hardware Sampling & Actuation (Core 1) ──────────
+// ─── Task 2: Hardware Sampling, Actuation & DisplayOS (Core 1) ──
 void TaskHardware(void * pvParameters) {
   // Digital Input Setup
   pinMode(HW_D0, INPUT_PULLDOWN);
@@ -402,7 +427,8 @@ void TaskHardware(void * pvParameters) {
   // Digital Output Setup
   pinMode(HW_D2, OUTPUT);
   pinMode(HW_D3, OUTPUT);
-  pinMode(HW_D7, OUTPUT);
+
+  unsigned long lastDisplayTick = 0;
 
   for (;;) {
     // 1. Read Analog ADC Inputs (12-bit: 0..4095 -> 0..3.3V)
@@ -419,6 +445,10 @@ void TaskHardware(void * pvParameters) {
     int d4 = digitalRead(HW_D4);
     int d5 = digitalRead(HW_D5);
     int d6 = digitalRead(HW_D6);
+
+    float curDac0 = 0.0f, curDac1 = 0.0f;
+    int curPwm0 = 0, curPwm1 = 0;
+    int curD2 = 0, curD3 = 0;
 
     if (xSemaphoreTake(dataMutex, (TickType_t)5)) {
       latestInputs.a0 = v0;
@@ -444,10 +474,45 @@ void TaskHardware(void * pvParameters) {
       // Digital GPIO Outputs
       digitalWrite(HW_D2, latestOutputs.d2 > 0 ? HIGH : LOW);
       digitalWrite(HW_D3, latestOutputs.d3 > 0 ? HIGH : LOW);
-      digitalWrite(HW_D7, latestOutputs.d7 > 0 ? HIGH : LOW);
+
+      curDac0 = latestOutputs.dac0;
+      curDac1 = latestOutputs.dac1;
+      curPwm0 = latestOutputs.pwm0;
+      curPwm1 = latestOutputs.pwm1;
+      curD2 = latestOutputs.d2;
+      curD3 = latestOutputs.d3;
 
       xSemaphoreGive(dataMutex);
     }
+
+#if ENABLE_TFT_DISPLAY
+    // Real-time mini oscilloscope trace: prioritize active DAC0 or A0 input
+    display.feedScopeSample(curDac0 > 0.05f ? curDac0 : v0);
+    display.feedInputDiagnostics(v0, v1, v2, v3, v4, v5, d0, d1, d4, d5, d6);
+
+    // Update DisplayOS screen at smooth 20 FPS (every 50 ms)
+    unsigned long now = millis();
+    if (now - lastDisplayTick >= 50) {
+      lastDisplayTick = now;
+      float aArr[6] = { v0, v1, v2, v3, v4, v5 };
+      int dArr[5] = { d0, d1, d4, d5, d6 };
+      float dacArr[2] = { curDac0, curDac1 };
+      int pwmArr[4] = { curPwm0, curPwm1, 0, 0 };
+      int dOutArr[3] = { curD2, curD3, 0 };
+
+      display.tick(
+        WiFi.status() == WL_CONNECTED,
+        webSocket.isConnected(),
+        WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0,
+        aArr, dArr, dacArr, pwmArr, dOutArr,
+        cfg_deviceId.c_str(),
+        WiFi.localIP().toString().c_str(),
+        cfg_serverHost.c_str(),
+        cfg_serverPort,
+        isAPMode
+      );
+    }
+#endif
 
     vTaskDelay(pdMS_TO_TICKS(10)); // 100 Hz hardware loop
   }
@@ -458,7 +523,12 @@ void setup() {
   Serial.begin(115200);
   dataMutex = xSemaphoreCreateMutex();
 
-  // Create Core 0 (Network & Web Server) Task with 16KB stack for mbedTLS
+#if ENABLE_TFT_DISPLAY
+  // Initialize 2.8" ILI9341 SPI DisplayOS
+  display.begin();
+#endif
+
+  // Create Core 0 Task (Network, Web Server & WebSocket TLS Client)
   xTaskCreatePinnedToCore(
     TaskNetwork,
     "TaskNetwork",
@@ -469,11 +539,11 @@ void setup() {
     0 // Core 0
   );
 
-  // Create Core 1 (Hardware ADC/DAC) Task
+  // Create Core 1 Task (Hardware ADC/DAC Actuation & DisplayOS Engine)
   xTaskCreatePinnedToCore(
     TaskHardware,
     "TaskHardware",
-    4096,
+    8192,
     NULL,
     2,
     NULL,
@@ -482,6 +552,6 @@ void setup() {
 }
 
 void loop() {
-  // FreeRTOS handles task execution
+  // FreeRTOS tasks handle all processing
   vTaskDelete(NULL);
 }

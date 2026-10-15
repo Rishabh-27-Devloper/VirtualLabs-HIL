@@ -51,6 +51,11 @@ VirtualLab-HIL bridges physical microcontrollers (ESP32, ESP32-S3, Arduino) with
 | **D3** | GPIO 23 | Egress (Output) | Digital Output GPIO |
 | **D7** | GPIO 27 | Egress (Output) | Digital Output GPIO |
 
+### 2.1 Standalone Deliverable Device Option (2.8" TFT Color LCD + DisplayOS)
+For standalone, benchtop packaging as a commercial-grade deliverable hardware instrument, connect a **2.8-inch ILI9341 SPI color TFT LCD (240x320)** to run **DisplayOS** (featuring auto-cycling telemetry dashboards, real-time mini oscilloscope, and smart pin auto-detection). 
+
+See the dedicated [🖥️ Deliverable Device & TFT Mini OS Guide](DELIVERABLE_DEVICE_TFT_GUIDE.md) for full wiring tables, FreeRTOS graphics engine details, and packaging instructions.
+
 ---
 
 ## 3. Firmware Flashing & Zero-Config Setup

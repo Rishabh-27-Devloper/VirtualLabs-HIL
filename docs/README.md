@@ -31,6 +31,7 @@
 | [📖 **Complete User Manual**](USER_MANUAL.md) | Complete guide covering workspace navigation, wire routing, instrument manuals, and walkthroughs for all 23 laboratory experiments. | Students, Educators, Engineers |
 | [⚡ **Component Encyclopedia**](FEATURES_REFERENCE.md) | Technical reference of all 45+ components with terminal definitions, MNA companion models, non-linear equations, and parameter ranges. | Circuit Designers, Developers |
 | [🔌 **ESP32 Hardware Guide**](HIL_HARDWARE_GUIDE.md) | Pinout tables, breadboard wiring schematics, captive-portal Wi-Fi setup, and dual-core FreeRTOS C++ firmware. | Embedded Systems & IoT Engineers |
+| [🖥️ **Deliverable Device & TFT Mini OS**](DELIVERABLE_DEVICE_TFT_GUIDE.md) | Transform the ESP32 into a standalone physical instrument with a 2.8" color TFT LCD running DisplayOS. | Makers, Hardware Packaging, Labs |
 | [🤖 **AI Circuit Synthesis Guide**](AI_CIRCUIT_SYNTHESIS_GUIDE.md) | Natural language prompting guidelines, JSON netlist schema, key pool rotation, and auto-routing compiler documentation. | AI Integrators & Power Users |
 
 ---
