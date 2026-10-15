@@ -49,8 +49,18 @@
 #include <WebSocketsClient.h>
 #include <ArduinoJson.h>
 
-// ─── TFT Display Configuration (2.8" ILI9341 SPI) ────────────
+// ─── TFT Display Configuration (2.8" SPI TFT) ────────────────
 #define ENABLE_TFT_DISPLAY 1
+
+// Set to 1 if you see a ~80px corrupted / snow band (ST7789 controller):
+#define TFT_DRIVER_TYPE 1
+
+#if TFT_DRIVER_TYPE == 1
+  #define USE_ST7789_DRIVER
+  #include <Adafruit_ST7789.h>
+#else
+  #include <Adafruit_ILI9341.h>
+#endif
 
 #if ENABLE_TFT_DISPLAY
 #include "DisplayOS.h"

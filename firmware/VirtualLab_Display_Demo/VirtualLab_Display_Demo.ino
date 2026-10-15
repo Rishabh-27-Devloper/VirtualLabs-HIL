@@ -43,16 +43,18 @@
  *                                  (Works with onboard BOOT button or external button -> GND)
  * ==============================================================================
  * REQUIRED ARDUINO LIBRARIES:
- *   1. "Adafruit ILI9341" by Adafruit
- *   2. "Adafruit GFX Library" by Adafruit
+ *   1. "Adafruit ST7735 and ST7789 Library" by Adafruit (Required for ST7789)
+ *   2. "Adafruit ILI9341" by Adafruit (For ILI9341 modules)
+ *   3. "Adafruit GFX Library" by Adafruit
  *   (Install via Arduino IDE -> Sketch -> Include Library -> Manage Libraries)
  * ==============================================================================
  */
 
 // ─── Display Driver Controller Selection ─────────────────────────────────────
-// 0 = ILI9341 (Standard 2.8" SPI TFT, e.g. Red PCB with SD slot) [DEFAULT]
-// 1 = ST7789  (Some 2.8" modules have ST7789V IC - use if you see an ~80px black unrendered bar)
-#define TFT_DRIVER_TYPE 0
+// Set to 1 if you see a ~80px corrupted / snow / random pixel band on one edge!
+// 0 = ILI9341 (Standard legacy controller)
+// 1 = ST7789  (Fixes the 80px corrupted noise band on modern 2.8" SPI panels!)
+#define TFT_DRIVER_TYPE 1
 
 #if TFT_DRIVER_TYPE == 1
   #define USE_ST7789_DRIVER
