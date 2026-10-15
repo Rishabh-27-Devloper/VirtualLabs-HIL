@@ -84,7 +84,9 @@ struct DisplayCommand {
   int newOrientation;
   bool pendingScreen;
   int newScreen;
-} displayCmd = { false, true, false, 0, false, 0 };
+  bool pendingInvert;
+  bool invertColors;
+} displayCmd = { false, true, false, 0, false, 0, false, false };
 
 // Clean Single-Click Navigation Push Button Engine (GPIO 0)
 int hwBtnLastReading = HIGH;
@@ -104,7 +106,7 @@ void handleHardwareNavButton() {
     if (reading == LOW && !hwBtnIsPressed) {
       hwBtnIsPressed = true;
       display.nextScreen();
-      Serial.printf("[BUTTON] Switched to Screen %d/5\n", display.getScreen() + 1);
+      Serial.printf("[BUTTON] Switched to Screen %d/4\n", display.getScreen() + 1);
     } else if (reading == HIGH && hwBtnIsPressed) {
       hwBtnIsPressed = false;
     }
@@ -226,12 +228,17 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
     </div>
 
     <label>Active Dashboard Switcher</label>
-    <div class="btn-screen-grid">
+    <div class="btn-screen-grid" style="grid-template-columns: repeat(4, 1fr);">
       <button class="btn-ctrl" onclick="setScreen(0)">1. Ingress</button>
       <button class="btn-ctrl" onclick="setScreen(1)">2. Scope</button>
-      <button class="btn-ctrl" onclick="setScreen(2)">3. Pin Map</button>
-      <button class="btn-ctrl" onclick="setScreen(3)">4. Actuator</button>
-      <button class="btn-ctrl" onclick="setScreen(4)">5. Settings & QR</button>
+      <button class="btn-ctrl" onclick="setScreen(2)">3. Actuators</button>
+      <button class="btn-ctrl" onclick="setScreen(3)">4. Settings</button>
+    </div>
+
+    <label>Display Color Mode (Fix Inverted Panels)</label>
+    <div class="btn-grid">
+      <button class="btn-ctrl" onclick="setInvert(false)">Standard Colors</button>
+      <button class="btn-ctrl" onclick="setInvert(true)">Inverted Colors</button>
     </div>
 
     <!-- 2. NETWORK & GATEWAY CONFIGURATION -->
@@ -286,6 +293,10 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
     async function setScreen(id) {
       const res = await fetch('/api/screen?id=' + id);
       if (res.ok) showToast('Switched to Screen ' + (id + 1) + ' on display!');
+    }
+    async function setInvert(val) {
+      const res = await fetch('/api/invert?mode=' + val);
+      if (res.ok) showToast('Color mode set to ' + (val ? 'INVERTED' : 'STANDARD') + '!');
     }
   </script>
 </body>
@@ -346,7 +357,7 @@ void handleApiScreen() {
   int screenId = server.arg("id").toInt();
 
 #if ENABLE_TFT_DISPLAY
-  if (screenId >= 0 && screenId < 5) {
+  if (screenId >= 0 && screenId < 4) {
     if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
       displayCmd.pendingScreen = true;
       displayCmd.newScreen = screenId;
@@ -356,6 +367,25 @@ void handleApiScreen() {
 #endif
 
   server.send(200, "application/json", "{\"status\":\"ok\",\"screen\":" + String(screenId) + "}");
+}
+
+void handleApiInvert() {
+  String mode = server.arg("mode");
+  bool inv = (mode == "true" || mode == "1");
+
+  prefs.begin("hil_cfg", false);
+  prefs.putBool("invert", inv);
+  prefs.end();
+
+#if ENABLE_TFT_DISPLAY
+  if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
+    displayCmd.pendingInvert = true;
+    displayCmd.invertColors = inv;
+    xSemaphoreGive(dataMutex);
+  }
+#endif
+
+  server.send(200, "application/json", "{\"status\":\"ok\",\"invert\":" + String(inv ? "true" : "false") + "}");
 }
 
 void handleApiStatus() {
@@ -482,6 +512,7 @@ void TaskNetwork(void * pvParameters) {
   cfg_interval   = prefs.getInt("interval", cfg_interval);
   bool savedDark = prefs.getBool("theme_dark", true);
   int  savedRot  = prefs.getInt("rotation", 0);
+  bool savedInvert = prefs.getBool("invert", false);
   prefs.end();
 
 #if ENABLE_TFT_DISPLAY
@@ -490,6 +521,8 @@ void TaskNetwork(void * pvParameters) {
     displayCmd.themeIsDark = savedDark;
     displayCmd.pendingOrientation = true;
     displayCmd.newOrientation = savedRot;
+    displayCmd.pendingInvert = true;
+    displayCmd.invertColors = savedInvert;
     xSemaphoreGive(dataMutex);
   }
 #endif
@@ -529,6 +562,7 @@ void TaskNetwork(void * pvParameters) {
   server.on("/api/theme", handleApiTheme);
   server.on("/api/orientation", handleApiOrientation);
   server.on("/api/screen", handleApiScreen);
+  server.on("/api/invert", handleApiInvert);
   server.on("/api/status", handleApiStatus);
   server.on("/save", HTTP_POST, handleSave);
   server.on("/reset", HTTP_POST, handleReset);
@@ -663,6 +697,10 @@ void TaskHardware(void * pvParameters) {
       if (displayCmd.pendingScreen) {
         displayCmd.pendingScreen = false;
         display.setScreen(displayCmd.newScreen);
+      }
+      if (displayCmd.pendingInvert) {
+        displayCmd.pendingInvert = false;
+        display.setDisplayInversion(displayCmd.invertColors);
       }
       xSemaphoreGive(dataMutex);
     }

@@ -5,21 +5,27 @@
  * Compatible with 2.8" SPI TFT LCD (ST7789 or ILI9341 controller, 240x320).
  *
  * MAJOR CAPABILITIES:
- *   1. Modern Smartphone Visual Architecture:
- *      - Status Bar: Digital clock (Live NTP or ticking uptime), Wi-Fi bars,
- *        connection status indicator dot (Green LIVE, Amber SYNC, Red OFFLINE).
- *      - Top App Bar: Bold page titles, subtitle breadcrumbs, hairline separators.
- *      - Card Surfaces: Rounded corners (iOS/Material style), elevated depth.
- *      - Bottom Dock: Modern capsule indicators, home bar indicator pill.
- *   2. Web-Driven Theme & Orientation Control:
- *      - Settings are managed via the Web UI (opened via dynamic QR Code).
- *      - Physical button strictly performs simple, clean single-click screen switching.
- *   3. Dynamic Scannable QR Code on Settings Page:
- *      - Dynamically generated using ricmoo/QRCode for the active IP address:
- *        http://<current_ip>/settings
- *      - Displays active Wi-Fi SSID and clear connection instructions.
- *   4. Zero-Flicker Differential Redraw Engine.
- *   5. Smart Pin Auto-Detection with DSP Hysteresis Latch (Zero Flapping).
+ *   1. Modern Smartphone Tab Bar Navigation:
+ *      - 4 dedicated tabs: [IN], [SCOPE], [OUT], [SET]
+ *      - Active tab connects directly to view with cyan accent & rounded pill
+ *      - Inactive tabs show clean vector icons in muted slate
+ *      - ZERO dots, ZERO screen numbers, ZERO [NEXT] prompt text
+ *   2. Active ADC Ingress Pin Mechanism:
+ *      - Automatically discovers and displays ONLY the active ADC sensor pins
+ *      - Maximum 2 pins displayed with large, high-visibility voltages (Size 3 / 4)
+ *      - All 5 digital sensor inputs (D0, D1, D4, D5, D6) displayed in high-contrast pills
+ *   3. Zero-Flicker Differential Redraw Engine:
+ *      - Differential progress bars (no full-bar erasures)
+ *      - Opaque text overwrites (setTextColor with background)
+ *      - Digital pills only redraw upon state transition (0 -> 1 or 1 -> 0)
+ *      - Tab bar only redraws when switching tabs
+ *      - Header clock only updates once per second
+ *   4. Clean Smartphone Screen Headers:
+ *      - Single bold title per screen, NO unwanted subtitles
+ *   5. Web-Driven Theme, Orientation & Color Inversion:
+ *      - Genuine High-Contrast Dark Mode & Crisp Light Mode
+ *      - Hardware inversion toggle to support all ST7789/ILI9341 panel variants
+ *      - Dynamic Scannable QR Code on Settings page (http://<ip>/settings)
  * ==============================================================================
  */
 
@@ -80,6 +86,13 @@ struct PinDiagnostic {
   int candidateCount;
 };
 
+struct ActiveAdcPin {
+  int index;
+  char label[16];
+  char subLabel[24];
+  float voltage;
+};
+
 class DisplayOS {
 private:
 #ifdef USE_ST7789_DRIVER
@@ -95,8 +108,9 @@ private:
   bool manualPageTriggered;
   bool apScreenRendered;
 
-  // Theme Engine
+  // Theme & Inversion Engine
   bool isDarkMode;
+  bool displayInverted;
   OSTheme theme;
 
   // Waveform Buffers for Mini Oscilloscope (Dual-Trace: Max 2 Active Channels)
@@ -113,9 +127,18 @@ private:
   float activeScopeVal2;
   bool hasScopeCh2;
 
-  // Pin Diagnostics
+  // Pin Diagnostics & Active Ingress Cache
   PinDiagnostic diagA[6];
   int diagD[5];
+  int lastActiveAdcCount;
+  int lastActiveAdcIdx0;
+  int lastActiveAdcIdx1;
+  int lastRenderedD[5];
+
+  // Zero-Flicker Header & Footer State Caching
+  unsigned long lastHeaderUptime;
+  int lastHeaderStatus;
+  int lastRenderedFooterScreen;
 
   // Toast Banner State (Reserved for system alerts)
   char toastMessage[48];
@@ -141,13 +164,22 @@ public:
     scrW = 240;
     scrH = 320;
     currentScreen = 0;
-    totalScreens = 5;    // 4 Dashboards + 1 Settings/QR Page
+    totalScreens = 4;    // 0: Ingress, 1: Scope, 2: Actuators, 3: Settings/QR
     manualPageTriggered = false;
     apScreenRendered = false;
     scopeWriteIdx = 0;
     lastScopePlotCount = 0;
     toastActive = false;
     toastExpiresAt = 0;
+    displayInverted = false;
+
+    lastActiveAdcCount = -1;
+    lastActiveAdcIdx0 = -1;
+    lastActiveAdcIdx1 = -1;
+    for (int i = 0; i < 5; i++) lastRenderedD[i] = -1;
+    lastHeaderUptime = 9999999;
+    lastHeaderStatus = -1;
+    lastRenderedFooterScreen = -1;
 
     strncpy(currentSSID, "VirtualLab-WiFi", sizeof(currentSSID) - 1);
     currentSSID[sizeof(currentSSID) - 1] = '\0';
@@ -196,38 +228,38 @@ public:
     if (isDarkMode) {
       theme = {
         true,
-        0x0842, // bg (#0B0F19 - Deep Obsidian Space)
-        0x0000, // statusBar (#000000 - Pure OLED Black)
-        0x1127, // panel (#131A29 - Elevated Card)
-        0x19AA, // panelAlt (#1B2335 - Card Well)
-        0x21EB, // border (#233049 - Hairline Border)
-        0xFFFF, // textPri (#FFFFFF)
-        0x9CD3, // textSec (#94A3B8)
-        0x632C, // textMut (#64748B)
+        0x0842, // bg (#0B0F19 - Deep Space Obsidian)
+        0x0000, // statusBar (#000000 - True OLED Black)
+        0x1127, // panel (#131B2E - Dark Slate Card Surface)
+        0x19AA, // panelAlt (#1B2335 - Dark Inset Well)
+        0x29CA, // border (#283548 - Hairline Slate Border)
+        0xFFFF, // textPri (#FFFFFF - Crisp Pure White)
+        0x9CD3, // textSec (#94A3B8 - Slate 400 Text)
+        0x632C, // textMut (#64748B - Slate 500 Muted)
         0x06FD, // cyan (#00DBFF - Neon Cyan)
-        0x1704, // green (#10E572 - Vibrant iOS Green)
-        0xFD20, // amber (#FFAA00)
-        0xF968, // red (#FF2D55)
+        0x1704, // green (#10E572 - Vibrant iOS Emerald)
+        0xFD20, // amber (#FFAA00 - Amber Accent)
+        0xF968, // red (#FF2D55 - Rose / Crimson)
         0x8B7F, // purple (#8B5CF6 - Indigo Violet)
-        0x1908  // barTrough (#192030)
+        0x1908  // barTrough (#192030 - Dark Track)
       };
     } else {
       theme = {
         false,
-        0xF7BE, // bg (#F8FAFC - Clean Off-White)
-        0xFFFF, // statusBar (#FFFFFF - Crisp White)
-        0xFFFF, // panel (#FFFFFF - Pure White Surface)
-        0xF79E, // panelAlt (#F1F5F9 - Light Inset)
-        0xDEFB, // border (#DFE5EB - Soft Border)
-        0x08A3, // textPri (#0F172A - Deep Charcoal)
-        0x4A69, // textSec (#475569 - Cool Slate)
-        0x9CD3, // textMut (#94A3B8 - Muted Gray)
-        0x037B, // cyan (#0284C7 - Crisp Ocean Blue)
-        0x14E7, // green (#16A34A - Forest Green)
+        0xF7BE, // bg (#F8FAFC - Crisp Off-White Canvas)
+        0xFFFF, // statusBar (#FFFFFF - Pure Crisp White)
+        0xFFFF, // panel (#FFFFFF - Pure White Surface Card)
+        0xE73C, // panelAlt (#E2E8F0 - Soft Light Gray Inset Well)
+        0xCE79, // border (#CBD5E1 - Distinct Slate 300 Border)
+        0x08A3, // textPri (#0F172A - Deep Charcoal Slate 900)
+        0x4A69, // textSec (#475569 - Slate 600 Text)
+        0x9CD3, // textMut (#94A3B8 - Slate 400 Muted)
+        0x037B, // cyan (#0284C7 - Royal Blue)
+        0x14E7, // green (#16A34A - Forest Emerald)
         0xD400, // amber (#D97706 - Warm Amber)
         0xD925, // red (#DC2626 - Crimson)
         0x723C, // purple (#7C3AED - Royal Purple)
-        0xE73C  // barTrough (#E2E8F0 - Light Track)
+        0xDEFB  // barTrough (#DFE5EB - Soft Light Track)
       };
     }
   }
@@ -235,6 +267,8 @@ public:
   void setTheme(bool dark) {
     applyTheme(dark);
     tft->fillScreen(theme.bg);
+    lastRenderedFooterScreen = -1;
+    lastActiveAdcCount = -1;
     drawGlobalFrame();
     renderPage(currentScreen, true, nullptr, nullptr, nullptr, nullptr, nullptr, "esp32", currentIP, "localhost", 443, currentSSID);
   }
@@ -247,6 +281,15 @@ public:
     return isDarkMode;
   }
 
+  void setDisplayInversion(bool invert) {
+    displayInverted = invert;
+    tft->invertDisplay(displayInverted);
+  }
+
+  bool getDisplayInversion() const {
+    return displayInverted;
+  }
+
   // ─── Orientation Switching ──────────────────────────────────────────────────
   void setOrientation(int rot) {
     currentRotation = rot;
@@ -254,6 +297,8 @@ public:
     scrW = tft->width();
     scrH = tft->height();
     tft->fillScreen(theme.bg);
+    lastRenderedFooterScreen = -1;
+    lastActiveAdcCount = -1;
     drawGlobalFrame();
     renderPage(currentScreen, true, nullptr, nullptr, nullptr, nullptr, nullptr, "esp32", currentIP, "localhost", 443, currentSSID);
   }
@@ -274,6 +319,8 @@ public:
 
 #ifdef USE_ST7789_DRIVER
     tft->init(240, 320);
+    // Explicitly set normal (non-inverted) color mode for standard 2.8" SPI panels
+    tft->invertDisplay(false);
 #else
     tft->begin(27000000);
 #endif
@@ -291,7 +338,7 @@ public:
     renderPage(currentScreen, true);
   }
 
-  // ─── Vector Graphics & Modern Smartphone Icons ──────────────────────────────
+  // ─── Vector Graphics & Icons ────────────────────────────────────────────────
   void drawWifiIcon(int x, int y, int rssi, uint16_t activeCol) {
     int bars = 1;
     if (rssi > -60) bars = 4;
@@ -321,20 +368,21 @@ public:
     tft->print(txt);
   }
 
+  // ─── Zero-Flicker Differential Progress Bar ─────────────────────────────────
+  // Fills up to fillW and updates remainder with trackCol without erasing the track
   void drawProgressBar(int x, int y, int w, int h, float val, float maxVal, uint16_t fillCol, uint16_t trackCol) {
-    tft->fillRoundRect(x, y, w, h, h / 2, trackCol);
-    int fillW = constrain((int)((val / maxVal) * w), 0, w);
-    if (fillW >= h) {
-      tft->fillRoundRect(x, y, fillW, h, h / 2, fillCol);
-    } else if (fillW > 0) {
+    int fillW = constrain((int)((val / (maxVal > 0 ? maxVal : 1.0f)) * w), 0, w);
+    if (fillW > 0) {
       tft->fillRect(x, y, fillW, h, fillCol);
+    }
+    if (fillW < w) {
+      tft->fillRect(x + fillW, y, w - fillW, h, trackCol);
     }
   }
 
-  // ─── Dynamic QR Code Generator (Uses vendored ricmoo/QRCode) ────────────────
+  // ─── Dynamic QR Code Generator ──────────────────────────────────────────────
   void drawDynamicQRCode(const char* url, int cx, int cy, int modulePx = 3) {
     QRCode qrcode;
-    // Buffer for up to version 4 QR Code (33x33 modules = ~137 bytes)
     uint8_t qrcodeBytes[140];
     int8_t err = qrcode_initText(&qrcode, qrcodeBytes, 3, ECC_LOW, url);
     if (err != 0) {
@@ -396,7 +444,7 @@ public:
 
     tft->setTextColor(theme.textSec, theme.panel);
     tft->setCursor(boxX + 18, boxY + (isLandscape() ? 72 : 68));
-    tft->print("Hardware-in-the-Loop v2.5");
+    tft->print("Hardware-in-the-Loop v2.6");
 
     tft->setTextColor(theme.green, theme.panel);
     tft->setCursor(boxX + 18, boxY + (isLandscape() ? 96 : 108));
@@ -411,63 +459,57 @@ public:
     }
   }
 
-  // ─── Modern Smartphone Status Bar (Top 20px) & Navigation Dock (Bottom 26px) 
+  // ─── Modern Smartphone Status Bar (Top 20px) ────────────────────────────────
   void drawGlobalFrame() {
-    // 1. Top Status Bar (y = 0..19)
     tft->fillRect(0, 0, scrW, 20, theme.statusBar);
     tft->drawFastHLine(0, 19, scrW, theme.border);
 
-    // Left: Live Real-Time Clock or Uptime (Updated live in updateHeader)
     tft->setTextSize(1);
     tft->setTextColor(theme.textPri, theme.statusBar);
     tft->setCursor(8, 6);
     tft->print("00:00");
 
-    // Center: Subtle Lab Badge
     tft->setTextColor(theme.cyan, theme.statusBar);
     tft->setCursor(isLandscape() ? 120 : 66, 6);
     tft->print(isLandscape() ? "VIRTUALLAB-HIL NODE" : "VL-HIL 2.8\"");
 
-    // 2. Bottom Navigation Dock Bar (y = scrH - 26..scrH - 1)
-    int navY = scrH - 26;
-    tft->fillRect(0, navY, scrW, 26, theme.statusBar);
-    tft->drawFastHLine(0, navY, scrW, theme.border);
-
-    // Home Indicator pill at very bottom
-    int pillW = isLandscape() ? 64 : 44;
-    tft->fillRoundRect((scrW - pillW) / 2, scrH - 4, pillW, 2, 1, theme.border);
+    // Force draw tab bar on frame init
+    updateFooter(true);
   }
 
   void updateHeader(bool isWifiConnected, bool isWsConnected, int rssi, const char* devId, unsigned long uptimeSec) {
+    int currentStatus = isWsConnected ? 2 : (isWifiConnected ? 1 : 0);
+
+    // Zero-Flicker: Only update clock when second changes, and status dot when state changes
+    if (uptimeSec == lastHeaderUptime && currentStatus == lastHeaderStatus) {
+      return;
+    }
+    lastHeaderUptime = uptimeSec;
+    lastHeaderStatus = currentStatus;
+
     tft->setTextSize(1);
 
     // 1. Live Real-Time Clock / Uptime Ticker
     time_t nowTime = time(nullptr);
     struct tm timeinfo;
-    char timeBuf[10];
+    char timeBuf[12];
     if (nowTime > 1600000000 && localtime_r(&nowTime, &timeinfo)) {
-      // Wall-clock time synced via NTP (HH:MM)
-      snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min);
+      snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d   ", timeinfo.tm_hour, timeinfo.tm_min);
     } else {
-      // Offline / Boot: Ticking elapsed uptime (MM:SS)
       unsigned long m = (uptimeSec / 60) % 60;
       unsigned long s = uptimeSec % 60;
-      snprintf(timeBuf, sizeof(timeBuf), "%02lu:%02lu", m, s);
+      snprintf(timeBuf, sizeof(timeBuf), "%02lu:%02lu   ", m, s);
     }
     tft->setTextColor(theme.textPri, theme.statusBar);
     tft->setCursor(8, 6);
     tft->print(timeBuf);
 
-    // 2. Status Bar Right Area: Signal Stepped Bars + Connection Status Indicator Dot
+    // 2. Wi-Fi Signal Bars + Connection Status Dot
     int rightX = scrW - 68;
-
-    // Stepped Wi-Fi Signal Bars
     drawWifiIcon(rightX, 4, isWifiConnected ? rssi : -100, isWifiConnected ? theme.green : theme.amber);
 
-    // Status Indicator Dot & Label (NO fake battery icon!)
     uint16_t statusCol;
     const char* statusTxt;
-
     if (isWsConnected) {
       statusCol = theme.green;
       statusTxt = "LIVE";
@@ -487,70 +529,118 @@ public:
     tft->print(statusTxt);
   }
 
-  void updateFooter() {
-    int navY = scrH - 26;
+  // ─── Modern Smartphone Tab Icons ────────────────────────────────────────────
+  void drawTabIconIngress(int cx, int cy, uint16_t col) {
+    // Sensor input probe arrow ->|
+    tft->drawFastVLine(cx + 4, cy - 4, 9, col);
+    tft->drawFastHLine(cx - 5, cy, 7, col);
+    tft->drawLine(cx - 1, cy - 3, cx + 2, cy, col);
+    tft->drawLine(cx - 1, cy + 3, cx + 2, cy, col);
+  }
+
+  void drawTabIconScope(int cx, int cy, uint16_t col) {
+    // Waveform trace _/\_/\_
+    tft->drawLine(cx - 6, cy + 2, cx - 3, cy - 3, col);
+    tft->drawLine(cx - 3, cy - 3, cx, cy + 3, col);
+    tft->drawLine(cx, cy + 3, cx + 3, cy - 3, col);
+    tft->drawLine(cx + 3, cy - 3, cx + 6, cy + 2, col);
+  }
+
+  void drawTabIconActuator(int cx, int cy, uint16_t col) {
+    // Output actuator arrow |->
+    tft->drawFastVLine(cx - 5, cy - 4, 9, col);
+    tft->drawFastHLine(cx - 3, cy, 7, col);
+    tft->drawLine(cx + 1, cy - 3, cx + 4, cy, col);
+    tft->drawLine(cx + 1, cy + 3, cx + 4, cy, col);
+  }
+
+  void drawTabIconSettings(int cx, int cy, uint16_t col) {
+    // 2x2 QR / Settings grid icon
+    tft->drawRect(cx - 5, cy - 5, 4, 4, col);
+    tft->drawRect(cx + 1, cy - 5, 4, 4, col);
+    tft->drawRect(cx - 5, cy + 1, 4, 4, col);
+    tft->fillRect(cx + 1, cy + 1, 4, 4, col);
+  }
+
+  void drawTabIcon(int tabIndex, int cx, int cy, uint16_t col) {
+    switch (tabIndex) {
+      case 0: drawTabIconIngress(cx, cy, col); break;
+      case 1: drawTabIconScope(cx, cy, col); break;
+      case 2: drawTabIconActuator(cx, cy, col); break;
+      case 3: drawTabIconSettings(cx, cy, col); break;
+    }
+  }
+
+  // ─── Modern Smartphone Bottom Tab Bar (Height: 28px) ────────────────────────
+  void updateFooter(bool forceRedraw = false) {
+    int navY = scrH - 28;
 
     // Toast Override Banner (Only when active system toast exists)
     if (toastActive && millis() < toastExpiresAt) {
-      tft->fillRoundRect(6, navY + 3, scrW - 12, 18, 9, theme.amber);
+      tft->fillRoundRect(6, navY + 3, scrW - 12, 22, 6, theme.amber);
       tft->setTextColor(0x0000, theme.amber);
       tft->setTextSize(1);
-      tft->setCursor(12, navY + 7);
+      tft->setCursor(12, navY + 9);
       tft->print(toastMessage);
+      lastRenderedFooterScreen = -2;
       return;
     } else if (toastActive) {
       toastActive = false;
-      tft->fillRect(0, navY, scrW, 26, theme.statusBar);
-      tft->drawFastHLine(0, navY, scrW, theme.border);
-      int pillW = isLandscape() ? 64 : 44;
-      tft->fillRoundRect((scrW - pillW) / 2, scrH - 4, pillW, 2, 1, theme.border);
+      forceRedraw = true;
     }
 
-    // Page Dots (Capsule Dock style)
-    tft->setTextSize(1);
-    int dotSpacing = isLandscape() ? 12 : 9;
+    // Zero-Flicker: Only redraw tab bar when switching tabs or forced!
+    if (!forceRedraw && currentScreen == lastRenderedFooterScreen) {
+      return;
+    }
+    lastRenderedFooterScreen = currentScreen;
+
+    tft->fillRect(0, navY, scrW, 28, theme.statusBar);
+    tft->drawFastHLine(0, navY, scrW, theme.border);
+
+    int tabW = scrW / totalScreens; // 60px in Portrait, 80px in Landscape
+    const char* tabLabels[4] = { "IN", "SCOPE", "OUT", "SET" };
+
     for (int p = 0; p < totalScreens; p++) {
-      int x = 8 + (p * dotSpacing);
-      int y = navY + 9;
-      if (p == currentScreen) {
-        tft->fillCircle(x, y, 3, theme.cyan);
+      int tabX = p * tabW;
+      int cx = tabX + (tabW / 2);
+      int cy = navY + 14;
+      bool isActive = (p == currentScreen);
+
+      if (isActive) {
+        // Active Tab: Connected pill with top accent line
+        tft->fillRoundRect(tabX + 3, navY + 3, tabW - 6, 22, 6, theme.panelAlt);
+        tft->drawRoundRect(tabX + 3, navY + 3, tabW - 6, 22, 6, theme.border);
+        tft->drawFastHLine(tabX + 8, navY, tabW - 16, theme.cyan);
+        tft->drawFastHLine(tabX + 8, navY + 1, tabW - 16, theme.cyan);
+
+        int iconOffset = (tabW > 65) ? 18 : 12;
+        drawTabIcon(p, cx - iconOffset, cy, theme.cyan);
+
+        tft->setTextSize(1);
+        tft->setTextColor(theme.textPri, theme.panelAlt);
+        tft->setCursor(cx - (iconOffset - 12), cy - 3);
+        tft->print(tabLabels[p]);
       } else {
-        tft->drawCircle(x, y, 2, theme.textMut);
+        // Inactive Tab: Centered muted icon
+        drawTabIcon(p, cx, cy, theme.textMut);
       }
     }
-
-    // Screen Title Badge
-    tft->setTextColor(theme.textPri, theme.statusBar);
-    int labelX = isLandscape() ? 92 : 68;
-    tft->setCursor(labelX, navY + 6);
-    switch (currentScreen) {
-      case 0: tft->print("1/5 Ingress  "); break;
-      case 1: tft->print("2/5 Scope    "); break;
-      case 2: tft->print("3/5 Pin Map  "); break;
-      case 3: tft->print("4/5 Actuators"); break;
-      case 4: tft->print("5/5 Settings "); break;
-    }
-
-    // Button Next Action Prompt
-    int btnX = scrW - 54;
-    tft->setTextColor(theme.cyan, theme.statusBar);
-    tft->setCursor(btnX, navY + 6);
-    tft->print("[NEXT]");
   }
 
-  void drawScreenHeader(const char* title, const char* subtitle) {
+  // ─── Clean Header (Single Title, No Subheadings) ────────────────────────────
+  void drawScreenHeader(const char* title) {
     int appY = 20;
-    tft->fillRect(0, appY, scrW, 24, theme.bg);
-    tft->drawFastHLine(0, appY + 23, scrW, theme.border);
+    int h = 22;
+    tft->fillRect(0, appY, scrW, h, theme.bg);
+    tft->drawFastHLine(0, appY + h - 1, scrW, theme.border);
 
     tft->setTextSize(1);
+    tft->setTextColor(theme.cyan, theme.bg);
+    tft->setCursor(8, appY + 6);
+    tft->print("● ");
     tft->setTextColor(theme.textPri, theme.bg);
-    tft->setCursor(8, appY + 4);
     tft->print(title);
-
-    tft->setTextColor(theme.textSec, theme.bg);
-    tft->setCursor(8, appY + 14);
-    tft->print(subtitle);
   }
 
   void notifyEvent(const char* msg) {
@@ -597,7 +687,6 @@ public:
       diagA[i].sampleIdx = (diagA[i].sampleIdx + 1) % 30;
       if (diagA[i].sampleCount < 30) diagA[i].sampleCount++;
 
-      // Compute peak-to-peak variance across 30-sample ring buffer (~300ms)
       float vMin = diagA[i].samples[0];
       float vMax = diagA[i].samples[0];
       for (int s = 1; s < diagA[i].sampleCount; s++) {
@@ -608,25 +697,19 @@ public:
       diagA[i].maxVoltage = vMax;
       diagA[i].variance = vMax - vMin;
 
-      // Classify candidate state using realistic electrical impedance criteria
       PinConnectionState rawCandidate = PIN_STATE_OPEN;
       if (diagA[i].sampleCount >= 10) {
         if (vMax < 0.08f && diagA[i].variance < 0.06f) {
-          // Hardwired solid Ground wire (0.0V DC with negligible noise)
           rawCandidate = PIN_STATE_GND;
         } else if (vMin > 3.15f && diagA[i].variance < 0.06f) {
-          // Hardwired solid 3.3V Power Rail (3.3V DC with negligible noise)
           rawCandidate = PIN_STATE_VCC;
         } else if (diagA[i].variance >= 0.45f) {
-          // Active fluctuating signal / wave above ambient breadboard hum
           rawCandidate = PIN_STATE_ACTIVE;
         } else {
-          // Open / Floating pin picking up ambient EMI hum (0.1V - 0.35V p-p)
           rawCandidate = PIN_STATE_OPEN;
         }
       }
 
-      // Hysteresis Latch Filter: Require candidate consistency before updating state
       if (rawCandidate == diagA[i].candidateState) {
         diagA[i].candidateCount++;
         if (diagA[i].candidateCount >= 10) {
@@ -640,125 +723,221 @@ public:
     diagD[0] = d0; diagD[1] = d1; diagD[2] = d4; diagD[3] = d5; diagD[4] = d6;
   }
 
-  // ─── Page 0: Live Multi-Channel Telemetry (Modern Rounded Cards) ────────────
-  // ─── Page 0: Sensor Ingress Inputs (Clean, Large, Readable from Distance) ───
-  void drawPage0(bool isInitial, float a[6], int d[5]) {
-    int startY = 46;
+  // ─── Active ADC Ingress Pin Detection Algorithm ─────────────────────────────
+  // Discovers up to 2 actively connected/driven ADC pins. Falls back to A0.
+  int getActiveAdcPins(float a[6], ActiveAdcPin activePins[2]) {
+    const char* pinNames[6]   = { "A0 (VP)", "A1 (VN)", "A2 (34)", "A3 (35)", "A4 (32)", "A5 (33)" };
+    const char* pinDetails[6] = { "GPIO 36 / ADC1_0", "GPIO 39 / ADC1_3", "GPIO 34 / ADC1_6", "GPIO 35 / ADC1_7", "GPIO 32 / ADC1_4", "GPIO 33 / ADC1_5" };
+    int count = 0;
 
-    if (isInitial) {
-      tft->fillRect(0, 44, scrW, scrH - 70, theme.bg);
-      drawScreenHeader("SENSOR INGRESS (INPUTS)", "Live Analog Sensors & Digital Inputs");
-
-      if (isLandscape()) {
-        for (int i = 0; i < 6; i++) {
-          int col = i % 3;
-          int row = i / 3;
-          int x = 8 + (col * 104);
-          int y = startY + (row * 58);
-          tft->fillRoundRect(x, y, 98, 52, 6, theme.panel);
-          tft->drawRoundRect(x, y, 98, 52, 6, theme.border);
-
-          drawVoltIcon(x + 6, y + 6, theme.amber);
-          tft->setTextSize(1);
-          tft->setTextColor(theme.textSec, theme.panel);
-          tft->setCursor(x + 16, y + 7);
-          tft->printf("A%d", i);
-        }
-
-        // Digital Ingress Box spanning width
-        tft->fillRoundRect(8, startY + 120, scrW - 16, 44, 6, theme.panel);
-        tft->drawRoundRect(8, startY + 120, scrW - 16, 44, 6, theme.border);
-        tft->setTextSize(1);
-        tft->setTextColor(theme.textSec, theme.panel);
-        tft->setCursor(14, startY + 124);
-        tft->print("DIGITAL SENSOR INPUTS (0 / 1)");
-      } else {
-        // Portrait (240x320): 6 spacious cards in 3 rows x 2 cols
-        for (int i = 0; i < 6; i++) {
-          int col = i % 2;
-          int row = i / 2;
-          int x = 6 + (col * 116);
-          int y = startY + (row * 56);
-          tft->fillRoundRect(x, y, 112, 50, 6, theme.panel);
-          tft->drawRoundRect(x, y, 112, 50, 6, theme.border);
-
-          drawVoltIcon(x + 6, y + 6, theme.amber);
-          tft->setTextSize(1);
-          tft->setTextColor(theme.textSec, theme.panel);
-          tft->setCursor(x + 16, y + 7);
-          tft->printf("A%d", i);
-        }
-
-        // Digital Ingress Container
-        tft->fillRoundRect(6, startY + 172, scrW - 12, 68, 6, theme.panel);
-        tft->drawRoundRect(6, startY + 172, scrW - 12, 68, 6, theme.border);
-        tft->setTextSize(1);
-        tft->setTextColor(theme.textSec, theme.panel);
-        tft->setCursor(14, startY + 178);
-        tft->print("DIGITAL SENSOR INPUTS (0 / 1)");
+    for (int i = 0; i < 6; i++) {
+      bool isActive = (diagA[i].state == PIN_STATE_ACTIVE || 
+                       diagA[i].state == PIN_STATE_VCC || 
+                       (a[i] > 0.18f && diagA[i].state != PIN_STATE_OPEN) ||
+                       (diagA[i].variance >= 0.25f));
+      if (isActive) {
+        activePins[count].index = i;
+        strncpy(activePins[count].label, pinNames[i], sizeof(activePins[count].label) - 1);
+        activePins[count].label[sizeof(activePins[count].label) - 1] = '\0';
+        strncpy(activePins[count].subLabel, pinDetails[i], sizeof(activePins[count].subLabel) - 1);
+        activePins[count].subLabel[sizeof(activePins[count].subLabel) - 1] = '\0';
+        activePins[count].voltage = a[i];
+        count++;
+        if (count >= 2) break; // Maximum 2 active ADC pins
       }
     }
 
-    // Dynamic Updates (Zero-Flicker Opaque Overwrite, Large Text)
+    if (count == 0) {
+      activePins[0].index = 0;
+      strncpy(activePins[0].label, pinNames[0], sizeof(activePins[0].label) - 1);
+      activePins[0].label[sizeof(activePins[0].label) - 1] = '\0';
+      strncpy(activePins[0].subLabel, pinDetails[0], sizeof(activePins[0].subLabel) - 1);
+      activePins[0].subLabel[sizeof(activePins[0].subLabel) - 1] = '\0';
+      activePins[0].voltage = a[0];
+      count = 1;
+    }
+    return count;
+  }
+
+  // ─── Page 0: Sensor Ingress Inputs (Active ADC Pins Only, Max 2 + All Digitals)
+  void drawPage0(bool isInitial, float a[6], int d[5]) {
+    ActiveAdcPin activePins[2];
+    int activeCount = getActiveAdcPins(a, activePins);
+
+    bool layoutChanged = false;
+    if (activeCount != lastActiveAdcCount || 
+        activePins[0].index != lastActiveAdcIdx0 || 
+        (activeCount > 1 && activePins[1].index != lastActiveAdcIdx1)) {
+      layoutChanged = true;
+      lastActiveAdcCount = activeCount;
+      lastActiveAdcIdx0 = activePins[0].index;
+      lastActiveAdcIdx1 = (activeCount > 1) ? activePins[1].index : -1;
+    }
+
+    if (isInitial || layoutChanged) {
+      tft->fillRect(0, 42, scrW, scrH - 70, theme.bg);
+      drawScreenHeader("SENSOR INGRESS");
+
+      if (isLandscape()) {
+        // Landscape (320x240): Left Active ADC Cards, Right Digital Inputs
+        int leftW = 160;
+        if (activeCount == 1) {
+          tft->fillRoundRect(6, 46, leftW, 160, 6, theme.panel);
+          tft->drawRoundRect(6, 46, leftW, 160, 6, theme.border);
+          tft->setTextSize(1);
+          tft->setTextColor(theme.cyan, theme.panel);
+          tft->setCursor(14, 56);
+          tft->print(activePins[0].label);
+          tft->setTextColor(theme.textSec, theme.panel);
+          tft->setCursor(14, 68);
+          tft->print(activePins[0].subLabel);
+        } else {
+          for (int c = 0; c < 2; c++) {
+            int cy = 46 + (c * 82);
+            tft->fillRoundRect(6, cy, leftW, 76, 6, theme.panel);
+            tft->drawRoundRect(6, cy, leftW, 76, 6, theme.border);
+            tft->setTextSize(1);
+            tft->setTextColor(c == 0 ? theme.cyan : theme.green, theme.panel);
+            tft->setCursor(14, cy + 8);
+            tft->print(activePins[c].label);
+          }
+        }
+
+        int rightX = 172;
+        int rightW = scrW - 178;
+        tft->fillRoundRect(rightX, 46, rightW, 160, 6, theme.panel);
+        tft->drawRoundRect(rightX, 46, rightW, 160, 6, theme.border);
+        tft->setTextSize(1);
+        tft->setTextColor(theme.textSec, theme.panel);
+        tft->setCursor(rightX + 10, 56);
+        tft->print("DIGITAL INPUTS");
+      } else {
+        // Portrait (240x320): Top Active ADC Cards, Bottom 5 Digital Inputs
+        if (activeCount == 1) {
+          tft->fillRoundRect(6, 46, scrW - 12, 126, 8, theme.panel);
+          tft->drawRoundRect(6, 46, scrW - 12, 126, 8, theme.border);
+
+          drawVoltIcon(14, 56, theme.amber);
+          tft->setTextSize(1);
+          tft->setTextColor(theme.cyan, theme.panel);
+          tft->setCursor(26, 56);
+          tft->print(activePins[0].label);
+
+          tft->setTextColor(theme.textSec, theme.panel);
+          tft->setCursor(26, 68);
+          tft->print(activePins[0].subLabel);
+
+          drawPillBadge(scrW - 84, 52, 70, 16, "ACTIVE IN", theme.green, 0x0000);
+        } else {
+          for (int c = 0; c < 2; c++) {
+            int cy = 46 + (c * 66);
+            tft->fillRoundRect(6, cy, scrW - 12, 60, 6, theme.panel);
+            tft->drawRoundRect(6, cy, scrW - 12, 60, 6, theme.border);
+
+            drawVoltIcon(14, cy + 10, theme.amber);
+            tft->setTextSize(1);
+            tft->setTextColor(c == 0 ? theme.cyan : theme.green, theme.panel);
+            tft->setCursor(26, cy + 10);
+            tft->print(activePins[c].label);
+
+            tft->setTextColor(theme.textSec, theme.panel);
+            tft->setCursor(26, cy + 22);
+            tft->print(activePins[c].subLabel);
+          }
+        }
+
+        int digY = (activeCount == 1) ? 178 : 182;
+        int digH = scrW > 240 ? 104 : 100;
+        tft->fillRoundRect(6, digY, scrW - 12, digH, 6, theme.panel);
+        tft->drawRoundRect(6, digY, scrW - 12, digH, 6, theme.border);
+
+        tft->setTextSize(1);
+        tft->setTextColor(theme.textSec, theme.panel);
+        tft->setCursor(14, digY + 8);
+        tft->print("DIGITAL SENSOR INPUTS (0 / 1)");
+      }
+
+      for (int i = 0; i < 5; i++) lastRenderedD[i] = -1;
+    }
+
+    // Dynamic Zero-Flicker Overwrite
     if (isLandscape()) {
-      for (int i = 0; i < 6; i++) {
-        int col = i % 3;
-        int row = i / 3;
-        int x = 8 + (col * 104);
-        int y = startY + (row * 58);
-
+      int leftW = 160;
+      if (activeCount == 1) {
+        tft->setTextSize(4);
         tft->setTextColor(theme.textPri, theme.panel);
-        tft->setTextSize(2);
-        tft->setCursor(x + 36, y + 6);
-        tft->printf("%4.2fV", a[i]);
-
-        drawProgressBar(x + 8, y + 36, 82, 6, a[i], 3.3f, theme.cyan, theme.barTrough);
+        tft->setCursor(14, 96);
+        tft->printf("%4.2fV", activePins[0].voltage);
+        drawProgressBar(14, 150, leftW - 28, 8, activePins[0].voltage, 3.3f, theme.cyan, theme.barTrough);
+      } else {
+        for (int c = 0; c < 2; c++) {
+          int cy = 46 + (c * 82);
+          tft->setTextSize(3);
+          tft->setTextColor(theme.textPri, theme.panel);
+          tft->setCursor(14, cy + 26);
+          tft->printf("%4.2fV", activePins[c].voltage);
+          drawProgressBar(14, cy + 56, leftW - 28, 6, activePins[c].voltage, 3.3f, c == 0 ? theme.cyan : theme.green, theme.barTrough);
+        }
       }
 
       const char* dLabels[5] = { "D0", "D1", "D4", "D5", "D6" };
+      int rightX = 172;
       for (int i = 0; i < 5; i++) {
-        int x = 14 + (i * 58);
-        int y = startY + 138;
-        bool isHigh = (d[i] == 1);
-        uint16_t c = isHigh ? theme.green : theme.panelAlt;
-        tft->fillRoundRect(x, y, 50, 22, 4, c);
-        tft->setTextColor(isHigh ? 0x0000 : theme.textMut, c);
-        tft->setTextSize(1);
-        tft->setCursor(x + 6, y + 7);
-        tft->printf("%s: %d", dLabels[i], isHigh ? 1 : 0);
+        if (d[i] != lastRenderedD[i] || isInitial || layoutChanged) {
+          lastRenderedD[i] = d[i];
+          int dx = rightX + 8 + ((i % 2) * 62);
+          int dy = 74 + ((i / 2) * 38);
+          bool isHigh = (d[i] == 1);
+          uint16_t c = isHigh ? theme.green : theme.panelAlt;
+          tft->fillRoundRect(dx, dy, 54, 30, 4, c);
+          tft->setTextColor(isHigh ? 0x0000 : theme.textMut, c);
+          tft->setTextSize(1);
+          tft->setCursor(dx + 6, dy + 4);
+          tft->print(dLabels[i]);
+          tft->setTextSize(2);
+          tft->setCursor(dx + 28, dy + 8);
+          tft->print(isHigh ? "1" : "0");
+        }
       }
     } else {
-      // Portrait updates: High-visibility size 2 text
-      for (int i = 0; i < 6; i++) {
-        int col = i % 2;
-        int row = i / 2;
-        int x = 6 + (col * 116);
-        int y = startY + (row * 56);
-
+      // Portrait Mode
+      if (activeCount == 1) {
+        tft->setTextSize(4);
         tft->setTextColor(theme.textPri, theme.panel);
-        tft->setTextSize(2);
-        tft->setCursor(x + 38, y + 6);
-        tft->printf("%4.2fV", a[i]);
-
-        drawProgressBar(x + 8, y + 34, 96, 6, a[i], 3.3f, theme.cyan, theme.barTrough);
+        tft->setCursor(34, 88);
+        tft->printf("%4.2fV", activePins[0].voltage);
+        drawProgressBar(14, 136, scrW - 28, 8, activePins[0].voltage, 3.3f, theme.cyan, theme.barTrough);
+      } else {
+        for (int c = 0; c < 2; c++) {
+          int cy = 46 + (c * 66);
+          tft->setTextSize(3);
+          tft->setTextColor(theme.textPri, theme.panel);
+          tft->setCursor(96, cy + 18);
+          tft->printf("%4.2fV", activePins[c].voltage);
+          drawProgressBar(14, cy + 48, scrW - 28, 6, activePins[c].voltage, 3.3f, c == 0 ? theme.cyan : theme.green, theme.barTrough);
+        }
       }
 
       const char* dLabels[5] = { "D0", "D1", "D4", "D5", "D6" };
+      int digY = (activeCount == 1) ? 178 : 182;
       for (int i = 0; i < 5; i++) {
-        int x = 12 + (i * 44);
-        int y = startY + 196;
-        bool isHigh = (d[i] == 1);
-        uint16_t c = isHigh ? theme.green : theme.panelAlt;
-        tft->fillRoundRect(x, y, 40, 36, 5, c);
+        if (d[i] != lastRenderedD[i] || isInitial || layoutChanged) {
+          lastRenderedD[i] = d[i];
+          int dx = 12 + (i * 44);
+          int dy = digY + 28;
+          bool isHigh = (d[i] == 1);
+          uint16_t c = isHigh ? theme.green : theme.panelAlt;
+          tft->fillRoundRect(dx, dy, 40, 52, 5, c);
 
-        tft->setTextColor(isHigh ? 0x0000 : theme.textMut, c);
-        tft->setTextSize(1);
-        tft->setCursor(x + 12, y + 6);
-        tft->print(dLabels[i]);
+          tft->setTextColor(isHigh ? 0x0000 : theme.textMut, c);
+          tft->setTextSize(1);
+          tft->setCursor(dx + 12, dy + 8);
+          tft->print(dLabels[i]);
 
-        tft->setTextSize(2);
-        tft->setCursor(x + 14, y + 18);
-        tft->print(isHigh ? "1" : "0");
+          tft->setTextSize(3);
+          tft->setCursor(dx + 12, dy + 22);
+          tft->print(isHigh ? "1" : "0");
+        }
       }
     }
   }
@@ -774,8 +953,8 @@ public:
     }
 
     if (isInitial) {
-      tft->fillRect(0, 44, scrW, scrH - 70, theme.bg);
-      drawScreenHeader("WAVEFORM STUDIO", "Live Output Signal Oscilloscope");
+      tft->fillRect(0, 42, scrW, scrH - 70, theme.bg);
+      drawScreenHeader("WAVEFORM STUDIO");
 
       // Scope Display Surface
       tft->fillRoundRect(scopeX, scopeY, scopeW, scopeH, 8, theme.isDark ? 0x0000 : 0xFFFF);
@@ -790,7 +969,7 @@ public:
         for (int x = scopeX; x < scopeX + scopeW; x += 5) tft->drawPixel(x, y, gridCol);
       }
 
-      // Measurement Cards (Clean, User-Friendly: Only Channel & Pin Name)
+      // Measurement Cards (Channel & Pin Badges only)
       if (isLandscape()) {
         int panX = 216;
         tft->fillRoundRect(panX, scopeY, 96, scopeH, 6, theme.panel);
@@ -808,7 +987,6 @@ public:
       lastScopePlotCount = 0;
     }
 
-    // Zero-Flicker Differential Waveform Rendering
     int plotPoints = min(scopeW - 4, SCOPE_BUFFER_SIZE);
     uint16_t scopeBg = theme.isDark ? 0x0000 : 0xFFFF;
 
@@ -856,11 +1034,10 @@ public:
     }
     lastScopePlotCount = plotPoints;
 
-    // Display Channel Info & Pin Names (Clean, Bold, Distance-Visible)
+    // Display Channel Info & Pin Names
     if (isLandscape()) {
       int panX = 216;
       if (!hasScopeCh2) {
-        // Single Channel Mode (Landscape)
         tft->fillRoundRect(panX + 8, scopeY + 12, 80, 22, 4, theme.green);
         tft->setTextColor(0x0000, theme.green);
         tft->setTextSize(1);
@@ -877,7 +1054,6 @@ public:
         tft->setCursor(panX + 8, scopeY + 68);
         tft->printf("%4.2fV", activeScopeVal1);
       } else {
-        // Dual Channel Mode (Landscape)
         // Ch 1
         tft->fillRoundRect(panX + 6, scopeY + 8, 42, 16, 3, theme.green);
         tft->setTextColor(0x0000, theme.green);
@@ -914,7 +1090,6 @@ public:
       // Portrait Mode
       int panY = scopeY + scopeH + 8;
       if (!hasScopeCh2) {
-        // Single Channel Mode (Portrait)
         tft->fillRoundRect(14, panY + 12, 54, 22, 4, theme.green);
         tft->setTextColor(0x0000, theme.green);
         tft->setTextSize(1);
@@ -928,15 +1103,9 @@ public:
 
         tft->setTextColor(theme.textPri, theme.panel);
         tft->setTextSize(3);
-        tft->setCursor(18, panY + 48);
-        tft->printf("%4.2f V  ", activeScopeVal1);
-
-        tft->setTextColor(theme.green, theme.panel);
-        tft->setTextSize(1);
-        tft->setCursor(144, panY + 58);
-        tft->print("LIVE OUTPUT");
+        tft->setCursor(56, panY + 46);
+        tft->printf("%4.2fV", activeScopeVal1);
       } else {
-        // Dual Channel Mode (Portrait)
         // Row 1: Ch 1
         tft->fillRoundRect(14, panY + 10, 48, 18, 4, theme.green);
         tft->setTextColor(0x0000, theme.green);
@@ -976,88 +1145,13 @@ public:
     }
   }
 
-  // ─── Page 2: Smart Pin Connection & Auto-Detection Map ──────────────────────
-  // ─── Page 2: Smart Pin Connection & Auto-Detection Map ──────────────────────
-  void drawPage2(bool isInitial) {
+  // ─── Page 2: Actuator Outputs (Large, Distance-Visible Displays) ────────────
+  void drawPage2(bool isInitial, float dac[2], int pwm[4]) {
     int startY = 46;
 
     if (isInitial) {
-      tft->fillRect(0, 44, scrW, scrH - 70, theme.bg);
-      drawScreenHeader("PIN CONNECTION MAP", "Auto Sensor & Signal Detection");
-
-      int cardH = isLandscape() ? 142 : 240;
-      tft->fillRoundRect(6, startY, scrW - 12, cardH, 8, theme.panel);
-      tft->drawRoundRect(6, startY, scrW - 12, cardH, 8, theme.border);
-
-      tft->setTextColor(theme.textSec, theme.panel);
-      tft->setTextSize(1);
-      tft->setCursor(16, startY + 8);
-      tft->print("PIN");
-      tft->setCursor(isLandscape() ? 65 : 54, startY + 8);
-      tft->print("VOLTAGE");
-      tft->setCursor(isLandscape() ? 140 : 132, startY + 8);
-      tft->print("CONNECTION");
-    }
-
-    const char* pinNames[6] = { "A0", "A1", "A2", "A3", "A4", "A5" };
-    int rowSpacing = isLandscape() ? 20 : 36;
-    int firstRowY = startY + (isLandscape() ? 24 : 26);
-
-    for (int i = 0; i < 6; i++) {
-      int y = firstRowY + (i * rowSpacing);
-
-      // Pin badge
-      tft->setTextColor(theme.textPri, theme.panel);
-      tft->setTextSize(1);
-      tft->setCursor(16, y + (isLandscape() ? 0 : 2));
-      tft->print(pinNames[i]);
-
-      // Voltage in high-contrast cyan
-      tft->setCursor(isLandscape() ? 65 : 54, y);
-      tft->setTextColor(theme.cyan, theme.panel);
-      tft->setTextSize(isLandscape() ? 1 : 2);
-      tft->printf("%4.2fV", diagA[i].currentVoltage);
-
-      uint16_t badgeCol = theme.textMut;
-      const char* statusTxt = "OPEN FLOAT ";
-
-      switch (diagA[i].state) {
-        case PIN_STATE_ACTIVE:
-          badgeCol = theme.green;
-          statusTxt = isLandscape() ? "ACTIVE (WAVE)" : "ACTIVE WAVE";
-          break;
-        case PIN_STATE_VCC:
-          badgeCol = theme.cyan;
-          statusTxt = isLandscape() ? "TIED TO 3.3V " : "3.3V (VCC) ";
-          break;
-        case PIN_STATE_GND:
-          badgeCol = theme.purple;
-          statusTxt = isLandscape() ? "TIED TO GND  " : "0.0V (GND) ";
-          break;
-        case PIN_STATE_OPEN:
-        default:
-          badgeCol = theme.textMut;
-          statusTxt = isLandscape() ? "DISCONNECTED " : "OPEN FLOAT ";
-          break;
-      }
-
-      int dotX = isLandscape() ? 130 : 124;
-      tft->fillCircle(dotX, y + 4, 3, badgeCol);
-
-      tft->setTextSize(1);
-      tft->setCursor(isLandscape() ? 140 : 132, y + 1);
-      tft->setTextColor(badgeCol, theme.panel);
-      tft->print(statusTxt);
-    }
-  }
-
-  // ─── Page 3: Actuator Outputs (Large, Distance-Visible Displays) ────────────
-  void drawPage3(bool isInitial, float dac[2], int pwm[4]) {
-    int startY = 46;
-
-    if (isInitial) {
-      tft->fillRect(0, 44, scrW, scrH - 70, theme.bg);
-      drawScreenHeader("ACTUATOR OUTPUTS", "Dual 8-Bit DAC & High-Speed PWM");
+      tft->fillRect(0, 42, scrW, scrH - 70, theme.bg);
+      drawScreenHeader("ACTUATOR OUTPUTS");
 
       if (isLandscape()) {
         tft->fillRoundRect(8, startY, 146, 88, 6, theme.panel);
@@ -1141,8 +1235,8 @@ public:
     }
   }
 
-  // ─── Page 4: Mobile Web Settings, Dynamic QR Code & System Telemetry ────────
-  void drawPage4(bool isInitial, const char* activeSSID = "VirtualLab-WiFi", const char* activeIP = "192.168.4.1",
+  // ─── Page 3: Mobile Web Settings, Dynamic QR Code & System Telemetry ────────
+  void drawPage3(bool isInitial, const char* activeSSID = "VirtualLab-WiFi", const char* activeIP = "192.168.4.1",
                  unsigned long uptimeSec = 0, uint32_t freeHeap = 0, uint32_t totalHeap = 327680) {
     if (activeSSID && activeSSID[0]) {
       strncpy(currentSSID, activeSSID, sizeof(currentSSID) - 1);
@@ -1164,11 +1258,11 @@ public:
     int freePercent = constrain((int)((freeHeap * 100) / (totalHeap ? totalHeap : 1)), 0, 100);
 
     if (isInitial) {
-      tft->fillRect(0, 44, scrW, scrH - 70, theme.bg);
-      drawScreenHeader("MOBILE SETTINGS & QR", "Scan QR Code for Remote Web Controls");
+      tft->fillRect(0, 42, scrW, scrH - 70, theme.bg);
+      drawScreenHeader("SYSTEM SETTINGS");
 
       if (isLandscape()) {
-        // ── Landscape (320x240): Left QR Card, Right Info Card ──
+        // Landscape (320x240): Left QR Card, Right Info Card
         int qrCx = 66;
         int qrCy = 114;
         drawDynamicQRCode(settingsUrl, qrCx, qrCy, 3);
@@ -1178,7 +1272,6 @@ public:
         tft->setCursor(6, 178);
         tft->print(settingsUrl);
 
-        // Right Side Control Card
         int cardX = 134;
         int cardY = 48;
         int cardW = 180;
@@ -1195,7 +1288,6 @@ public:
         tft->setCursor(cardX + 8, cardY + 24);
         tft->print("1. Connect to Wi-Fi:");
 
-        // Wi-Fi SSID Box
         tft->fillRoundRect(cardX + 8, cardY + 36, cardW - 16, 18, 4, theme.panelAlt);
         tft->setTextColor(theme.cyan, theme.panelAlt);
         tft->setCursor(cardX + 12, cardY + 41);
@@ -1214,7 +1306,7 @@ public:
         tft->setCursor(cardX + 8, cardY + 98);
         tft->print("SRAM Heap:");
       } else {
-        // ── Portrait (240x320): Top Instruction, Center QR, Bottom Info Card ──
+        // Portrait (240x320): Top Instruction, Center QR, Bottom Info Card
         int topY = 48;
         tft->fillRoundRect(6, topY, scrW - 12, 44, 6, theme.panel);
         tft->drawRoundRect(6, topY, scrW - 12, 44, 6, theme.border);
@@ -1237,7 +1329,6 @@ public:
         int qrCy = 146;
         drawDynamicQRCode(settingsUrl, qrCx, qrCy, 3);
 
-        // Centered URL below QR
         tft->setTextSize(1);
         tft->setTextColor(theme.cyan, theme.bg);
         int urlLen = strlen(settingsUrl);
@@ -1245,7 +1336,6 @@ public:
         tft->setCursor(urlX, 202);
         tft->print(settingsUrl);
 
-        // Bottom Uptime & SRAM Memory Card
         int botY = 218;
         tft->fillRoundRect(6, botY, scrW - 12, 68, 6, theme.panel);
         tft->drawRoundRect(6, botY, scrW - 12, 68, 6, theme.border);
@@ -1391,7 +1481,7 @@ public:
     }
 
     updateHeader(isWifiConnected, isWsConnected, rssi, devId, now / 1000);
-    updateFooter();
+    updateFooter(initialRender);
 
     renderPage(currentScreen, initialRender, a, d, dac, pwm, dOut, devId, ip, host, port, ssid);
   }
@@ -1423,13 +1513,10 @@ public:
         drawPage1(isInitial);
         break;
       case 2:
-        drawPage2(isInitial);
+        drawPage2(isInitial, dac, pwm);
         break;
       case 3:
-        drawPage3(isInitial, dac, pwm);
-        break;
-      case 4:
-        drawPage4(isInitial, ssid, ip, millis() / 1000, ESP.getFreeHeap(), 327680);
+        drawPage3(isInitial, ssid, ip, millis() / 1000, ESP.getFreeHeap(), 327680);
         break;
     }
   }

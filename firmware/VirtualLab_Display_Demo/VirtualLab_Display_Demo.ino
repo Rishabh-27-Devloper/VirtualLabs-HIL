@@ -105,7 +105,7 @@ void handleNavButton() {
     if (reading == LOW && !buttonIsPressed) {
       buttonIsPressed = true;
       display.nextScreen();
-      Serial.printf("[BUTTON] Clicked -> Switched to Screen %d/5\n", display.getScreen() + 1);
+      Serial.printf("[BUTTON] Clicked -> Switched to Screen %d/4\n", display.getScreen() + 1);
     } else if (reading == HIGH && buttonIsPressed) {
       buttonIsPressed = false;
     }
@@ -161,12 +161,11 @@ void setup() {
   Serial.println(F("  - Press GPIO 0 (BOOT) to switch to the next screen."));
   Serial.println(F("  - Theme and orientation are controlled via the Web Settings UI."));
   Serial.println(F("------------------------------------------------------"));
-  Serial.println(F("5 Interactive Modern Dashboard Screens:"));
-  Serial.println(F("  [0] Overview Telemetry (ADC Voltages, Digital Ingress)"));
+  Serial.println(F("4 Interactive Modern Dashboard Screens:"));
+  Serial.println(F("  [0] Sensor Ingress (Active ADC Pins Only, Max 2 + All Digitals)"));
   Serial.println(F("  [1] Waveform Studio (Mini Oscilloscope Dual-Trace: DAC0 & PWM0)"));
-  Serial.println(F("  [2] Pin Auto-Detection Map (Active/VCC/GND/Open Impedance Map)"));
-  Serial.println(F("  [3] Actuators & Dials (Dual DAC Dials & PWM Spectrum Meters)"));
-  Serial.println(F("  [4] Mobile Web Settings & Dynamic QR Code (Uptime & SRAM Heap)"));
+  Serial.println(F("  [2] Actuators & Dials (Dual DAC Dials & PWM Spectrum Meters)"));
+  Serial.println(F("  [3] Mobile Web Settings & Dynamic QR Code (Uptime & SRAM Heap)"));
   Serial.println(F("======================================================"));
 }
 
