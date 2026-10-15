@@ -74,16 +74,35 @@ const int HW_BTN_NAV = 0; // GPIO 0 (Onboard BOOT button, or external tactile bu
 const int TFT_ORIENTATION = 0; // 0 = Portrait (240x320), 1 = Landscape (320x240)
 DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
 
-// Navigation Button Debouncing & Direct Screen Switch
-bool lastBtnState = HIGH;
-unsigned long lastBtnDebounce = 0;
+// Smartphone Gesture Engine for Single Push Button (GPIO 0)
+bool hwBtnIsDown = false;
+unsigned long hwBtnDownTime = 0;
+unsigned long hwBtnUpTime = 0;
+int hwClickCount = 0;
+const unsigned long HW_DOUBLE_CLICK_GAP_MS = 320;
+const unsigned long HW_LONG_PRESS_MS = 1000;
 
 void handleHardwareNavButton() {
   int reading = digitalRead(HW_BTN_NAV);
-  if (reading != lastBtnState && (millis() - lastBtnDebounce) > 40) {
-    lastBtnDebounce = millis();
-    lastBtnState = reading;
-    if (reading == LOW) {
+  unsigned long now = millis();
+
+  if (reading == LOW && !hwBtnIsDown) {
+    hwBtnIsDown = true;
+    hwBtnDownTime = now;
+  } else if (reading == HIGH && hwBtnIsDown) {
+    hwBtnIsDown = false;
+    unsigned long duration = now - hwBtnDownTime;
+    if (duration >= HW_LONG_PRESS_MS) {
+      display.toggleOrientation();
+      hwClickCount = 0;
+    } else if (duration > 30) {
+      hwClickCount++;
+      hwBtnUpTime = now;
+    }
+  }
+
+  if (hwClickCount > 0 && !hwBtnIsDown && (now - hwBtnUpTime) > HW_DOUBLE_CLICK_GAP_MS) {
+    if (hwClickCount == 1) {
       display.nextScreen();
       const char* screenNames[] = {
         "Page 1/6: Overview",
@@ -91,10 +110,13 @@ void handleHardwareNavButton() {
         "Page 3/6: Pin Map",
         "Page 4/6: Actuators",
         "Page 5/6: Diagnostics",
-        "Page 6/6: Screen Test"
+        "Page 6/6: Settings & QR"
       };
       display.notifyEvent(screenNames[display.getScreen()]);
+    } else if (hwClickCount >= 2) {
+      display.toggleTheme();
     }
+    hwClickCount = 0;
   }
 }
 #endif

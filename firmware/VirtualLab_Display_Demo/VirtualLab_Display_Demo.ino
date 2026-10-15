@@ -85,10 +85,16 @@
 // Instantiate DisplayOS Engine
 DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
 
-// ─── Button Debounce & Screen Navigation (Pure Manual Switch) ─────────────────
-bool lastButtonState = HIGH;
-unsigned long lastDebounceTime = 0;
-const unsigned long DEBOUNCE_DELAY_MS = 40;
+// ─── Smartphone Gesture Engine for Single Push Button (GPIO 0) ────────────────
+// - Single Click:   Advance to Next Screen
+// - Double Click:   Toggle Theme Mode (Dark Mode <-> Light Mode)
+// - Long Press (1s): Toggle Orientation (Portrait <-> Landscape)
+bool buttonIsDown = false;
+unsigned long btnDownTime = 0;
+unsigned long btnUpTime = 0;
+int clickCount = 0;
+const unsigned long DOUBLE_CLICK_GAP_MS = 320;
+const unsigned long LONG_PRESS_MS = 1000;
 
 void setupNavButton() {
   pinMode(PIN_BUTTON_NAV, INPUT_PULLUP);
@@ -96,26 +102,51 @@ void setupNavButton() {
 
 void handleNavButton() {
   int reading = digitalRead(PIN_BUTTON_NAV);
+  unsigned long now = millis();
 
-  if (reading != lastButtonState && (millis() - lastDebounceTime) > DEBOUNCE_DELAY_MS) {
-    lastDebounceTime = millis();
-    lastButtonState = reading;
+  // Button pressed down (Active LOW)
+  if (reading == LOW && !buttonIsDown) {
+    buttonIsDown = true;
+    btnDownTime = now;
+  }
+  // Button released (Transition back to HIGH)
+  else if (reading == HIGH && buttonIsDown) {
+    buttonIsDown = false;
+    unsigned long pressDuration = now - btnDownTime;
 
-    // Trigger immediately on button press down (Active LOW)
-    if (reading == LOW) {
+    if (pressDuration >= LONG_PRESS_MS) {
+      // ── Long Press Gesture: Toggle Orientation ──
+      display.toggleOrientation();
+      clickCount = 0;
+      Serial.println(F("[GESTURE] Long Press (1s) -> Toggled Screen Orientation (Portrait <-> Landscape)!"));
+    } else if (pressDuration > 30) { // Debounce filter
+      clickCount++;
+      btnUpTime = now;
+    }
+  }
+
+  // Evaluate clicks after double-click detection window expires
+  if (clickCount > 0 && !buttonIsDown && (now - btnUpTime) > DOUBLE_CLICK_GAP_MS) {
+    if (clickCount == 1) {
+      // ── Single Click Gesture: Next Screen ──
       display.nextScreen();
 
       const char* screenNames[] = {
         "Page 1/6: Overview Telemetry",
-        "Page 2/6: Mini Scope (10Hz Sine)",
+        "Page 2/6: Waveform Studio (Mini Scope)",
         "Page 3/6: Pin Auto-Detection Map",
-        "Page 4/6: Actuator Dial Gauges",
-        "Page 5/6: System Diagnostics",
-        "Page 6/6: Hardware Screen Benchmark"
+        "Page 4/6: Actuator Gauges & PWM",
+        "Page 5/6: Device Diagnostics",
+        "Page 6/6: Settings & QR Web Portal"
       };
       display.notifyEvent(screenNames[display.getScreen()]);
-      Serial.printf("[BUTTON] Pressed -> Switched to %s\n", screenNames[display.getScreen()]);
+      Serial.printf("[GESTURE] Single Click -> Switched to %s\n", screenNames[display.getScreen()]);
+    } else if (clickCount >= 2) {
+      // ── Double Click Gesture: Toggle Dark/Light Theme ──
+      display.toggleTheme();
+      Serial.printf("[GESTURE] Double Click -> Toggled Theme to %s!\n", display.getThemeMode() ? "DARK MODE" : "LIGHT MODE");
     }
+    clickCount = 0;
   }
 }
 
@@ -142,7 +173,7 @@ void setup() {
 
   Serial.println();
   Serial.println(F("======================================================"));
-  Serial.println(F("   VirtualLab-HIL — 2.8\" ILI9341 TFT Display Demo    "));
+  Serial.println(F("   VirtualLab-HIL — 2.8\" TFT Smartphone DisplayOS    "));
   Serial.println(F("======================================================"));
   Serial.println(F("TFT Pinout Configured:"));
   Serial.printf ("  TFT_CS:   GPIO %d\n", TFT_CS);
@@ -161,17 +192,21 @@ void setup() {
   display.begin(TFT_ORIENTATION);
 
   Serial.println(F("DisplayOS Initialized successfully!"));
-  Serial.printf ("Display Mode: %s\n", (TFT_ORIENTATION == 1 || TFT_ORIENTATION == 3) ? "LANDSCAPE (320x240)" : "PORTRAIT (240x320 - Handheld)");
-  Serial.println(F("Screen Navigation:"));
-  Serial.println(F("  - Press Button (BOOT / GPIO 0): Switch to Next Screen"));
-  Serial.println(F("  - Screen stays solid on active dashboard; auto-carousel is permanently disabled."));
+  Serial.printf ("Display Mode: %s\n", (TFT_ORIENTATION == 1 || TFT_ORIENTATION == 3) ? "LANDSCAPE (320x240)" : "PORTRAIT (240x320)");
+  Serial.printf ("Active Theme: %s\n", display.getThemeMode() ? "DARK MODE" : "LIGHT MODE");
   Serial.println(F("------------------------------------------------------"));
-  Serial.println(F("5 Interactive Dashboard Screens:"));
-  Serial.println(F("  [0] Overview Telemetry (ADC, Digital, Actuators)"));
-  Serial.println(F("  [1] Real-Time Mini Oscilloscope (10Hz Sine Wave)"));
-  Serial.println(F("  [2] Pin Auto-Detection Map (Active/VCC/GND/Open)"));
-  Serial.println(F("  [3] Actuators & Dials (DAC Gauges & PWM Bars)"));
-  Serial.println(F("  [4] System Telemetry (Uptime, Free SRAM, Cores)"));
+  Serial.println(F("Smartphone Button Gestures (GPIO 0 / BOOT Button):"));
+  Serial.println(F("  - Single Click:    Switch to Next Screen"));
+  Serial.println(F("  - Double Click:    Toggle Theme Mode (Dark Mode <-> Light Mode)"));
+  Serial.println(F("  - Long Press (1s): Toggle Orientation (Portrait <-> Landscape)"));
+  Serial.println(F("------------------------------------------------------"));
+  Serial.println(F("6 Interactive Modern Dashboard Screens:"));
+  Serial.println(F("  [0] Overview Telemetry (ADC Voltages, Digital Ingress, Actuators)"));
+  Serial.println(F("  [1] Waveform Studio (Mini Oscilloscope with 10Hz Sine Trace)"));
+  Serial.println(F("  [2] Pin Auto-Detection Map (Active/VCC/GND/Open Impedance Map)"));
+  Serial.println(F("  [3] Actuators & Dials (Dual DAC Dials & PWM Spectrum Meters)"));
+  Serial.println(F("  [4] Device Diagnostics (Uptime, Free SRAM Heap, Dual-Cores)"));
+  Serial.println(F("  [5] Mobile Web Settings & Scannable QR Code (http://192.168.4.1/settings)"));
   Serial.println(F("======================================================"));
 }
 
