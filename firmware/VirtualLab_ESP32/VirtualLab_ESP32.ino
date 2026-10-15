@@ -104,7 +104,7 @@ void handleHardwareNavButton() {
     if (reading == LOW && !hwBtnIsPressed) {
       hwBtnIsPressed = true;
       display.nextScreen();
-      Serial.printf("[BUTTON] Switched to Screen %d/6\n", display.getScreen() + 1);
+      Serial.printf("[BUTTON] Switched to Screen %d/5\n", display.getScreen() + 1);
     } else if (reading == HIGH && hwBtnIsPressed) {
       hwBtnIsPressed = false;
     }
@@ -162,6 +162,15 @@ struct ActuatorOutputs {
   int d2, d3, d7;
 } latestOutputs;
 
+struct ActiveEgressFlags {
+  bool dac0;
+  bool dac1;
+  bool pwm0;
+  bool pwm1;
+  bool d2;
+  bool d3;
+} activeEgress = { false, false, false, false, false, false };
+
 // ─── Modern Smartphone-Friendly HTML Web Settings Dashboard ───
 const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
@@ -178,7 +187,7 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
     .sub { font-size: 12px; color: #94a3b8; margin-bottom: 20px; }
     .sec-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #38bdf8; margin: 20px 0 10px 0; border-bottom: 1px solid #1e293b; padding-bottom: 6px; }
     .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
-    .btn-screen-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .btn-screen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-bottom: 14px; }
     .btn-ctrl { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 12px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s; display: flex; align-items: center; justify-content: center; gap: 6px; }
     .btn-ctrl:hover { background: #334155; border-color: #0284c7; }
     .btn-ctrl:active { transform: scale(0.97); }
@@ -222,8 +231,7 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
       <button class="btn-ctrl" onclick="setScreen(1)">2. Scope</button>
       <button class="btn-ctrl" onclick="setScreen(2)">3. Pin Map</button>
       <button class="btn-ctrl" onclick="setScreen(3)">4. Actuator</button>
-      <button class="btn-ctrl" onclick="setScreen(4)">5. System</button>
-      <button class="btn-ctrl" onclick="setScreen(5)">6. QR Page</button>
+      <button class="btn-ctrl" onclick="setScreen(4)">5. Settings & QR</button>
     </div>
 
     <!-- 2. NETWORK & GATEWAY CONFIGURATION -->
@@ -338,7 +346,7 @@ void handleApiScreen() {
   int screenId = server.arg("id").toInt();
 
 #if ENABLE_TFT_DISPLAY
-  if (screenId >= 0 && screenId < 6) {
+  if (screenId >= 0 && screenId < 5) {
     if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
       displayCmd.pendingScreen = true;
       displayCmd.newScreen = screenId;
@@ -398,7 +406,12 @@ void handleReset() {
 void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
   switch (type) {
     case WStype_DISCONNECTED:
-      Serial.println("[WS] Disconnected from Gateway.");
+      Serial.println("[WS] Disconnected from Gateway. Fallback: Zeroing all physical outputs.");
+      if (xSemaphoreTake(dataMutex, (TickType_t)10)) {
+        activeEgress = { false, false, false, false, false, false };
+        latestOutputs = { 0.0f, 0.0f, 0, 0, 0, 0, 0, 0, 0 };
+        xSemaphoreGive(dataMutex);
+      }
       break;
     case WStype_ERROR:
       Serial.printf("[WS ERROR] SSL / Socket error: %s\n", (payload != NULL) ? (char*)payload : "Handshake Rejected");
@@ -418,26 +431,34 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
         if (doc.containsKey("outputs")) {
           JsonObject out = doc["outputs"];
           if (xSemaphoreTake(dataMutex, (TickType_t)10)) {
-            // DACs
-            if (out.containsKey("DAC0")) latestOutputs.dac0 = out["DAC0"];
-            else if (out.containsKey("dac0")) latestOutputs.dac0 = out["dac0"];
+            // DAC0: True analog output (0..3.3V). Falls back to 0.0V if not active in canvas
+            bool hasDac0 = out.containsKey("DAC0") || out.containsKey("dac0");
+            activeEgress.dac0 = hasDac0;
+            latestOutputs.dac0 = hasDac0 ? (out.containsKey("DAC0") ? (float)out["DAC0"] : (float)out["dac0"]) : 0.0f;
 
-            if (out.containsKey("DAC1")) latestOutputs.dac1 = out["DAC1"];
-            else if (out.containsKey("dac1")) latestOutputs.dac1 = out["dac1"];
+            // DAC1: True analog output (0..3.3V). Falls back to 0.0V if not active in canvas
+            bool hasDac1 = out.containsKey("DAC1") || out.containsKey("dac1");
+            activeEgress.dac1 = hasDac1;
+            latestOutputs.dac1 = hasDac1 ? (out.containsKey("DAC1") ? (float)out["DAC1"] : (float)out["dac1"]) : 0.0f;
 
-            // PWMs
-            if (out.containsKey("PWM0")) latestOutputs.pwm0 = out["PWM0"];
-            else if (out.containsKey("pwm0")) latestOutputs.pwm0 = out["pwm0"];
+            // PWM0: High-speed PWM (0..100%). Falls back to 0 if not active in canvas
+            bool hasPwm0 = out.containsKey("PWM0") || out.containsKey("pwm0");
+            activeEgress.pwm0 = hasPwm0;
+            latestOutputs.pwm0 = hasPwm0 ? (out.containsKey("PWM0") ? (int)out["PWM0"] : (int)out["pwm0"]) : 0;
 
-            if (out.containsKey("PWM1")) latestOutputs.pwm1 = out["PWM1"];
-            else if (out.containsKey("pwm1")) latestOutputs.pwm1 = out["pwm1"];
+            // PWM1: High-speed PWM (0..100%). Falls back to 0 if not active in canvas
+            bool hasPwm1 = out.containsKey("PWM1") || out.containsKey("pwm1");
+            activeEgress.pwm1 = hasPwm1;
+            latestOutputs.pwm1 = hasPwm1 ? (out.containsKey("PWM1") ? (int)out["PWM1"] : (int)out["pwm1"]) : 0;
 
-            // Digital Outputs
-            if (out.containsKey("D2"))   latestOutputs.d2   = out["D2"];
-            else if (out.containsKey("d2"))   latestOutputs.d2   = out["d2"];
+            // Digital Outputs: D2 & D3 (0 / 1). Fall back to 0 if not active in canvas
+            bool hasD2 = out.containsKey("D2") || out.containsKey("d2");
+            activeEgress.d2 = hasD2;
+            latestOutputs.d2 = hasD2 ? (out.containsKey("D2") ? (int)out["D2"] : (int)out["d2"]) : 0;
 
-            if (out.containsKey("D3"))   latestOutputs.d3   = out["D3"];
-            else if (out.containsKey("d3"))   latestOutputs.d3   = out["d3"];
+            bool hasD3 = out.containsKey("D3") || out.containsKey("d3");
+            activeEgress.d3 = hasD3;
+            latestOutputs.d3 = hasD3 ? (out.containsKey("D3") ? (int)out["D3"] : (int)out["d3"]) : 0;
 
             xSemaphoreGive(dataMutex);
           }
@@ -668,6 +689,7 @@ void TaskHardware(void * pvParameters) {
     float curDac0 = 0.0f, curDac1 = 0.0f;
     int curPwm0 = 0, curPwm1 = 0;
     int curD2 = 0, curD3 = 0;
+    ActiveEgressFlags curActiveEgress = { false, false, false, false, false, false };
 
     if (xSemaphoreTake(dataMutex, (TickType_t)5)) {
       latestInputs.a0 = v0;
@@ -713,13 +735,54 @@ void TaskHardware(void * pvParameters) {
       curPwm1 = latestOutputs.pwm1;
       curD2 = latestOutputs.d2;
       curD3 = latestOutputs.d3;
+      curActiveEgress = activeEgress;
 
       xSemaphoreGive(dataMutex);
     }
 
 #if ENABLE_TFT_DISPLAY
-    // Real-time mini oscilloscope trace: prioritize active DAC0 or A0 input
-    display.feedScopeSample(curDac0 > 0.05f ? curDac0 : v0);
+    // ─── Active Output PIN Algorithm & Dual-Trace Mini Oscilloscope ───
+    struct ActivePinTrace {
+      const char* name;
+      float val;
+    };
+    ActivePinTrace activePins[6];
+    int activePinCount = 0;
+
+    if (curActiveEgress.dac0) {
+      activePins[activePinCount++] = { "DAC0 (25)", curDac0 };
+    }
+    if (curActiveEgress.dac1) {
+      activePins[activePinCount++] = { "DAC1 (26)", curDac1 };
+    }
+    if (curActiveEgress.pwm0) {
+      float pwm0V = (curPwm0 <= 100 && curPwm0 >= 0) ? (curPwm0 / 100.0f) * 3.3f : (curPwm0 / 255.0f) * 3.3f;
+      activePins[activePinCount++] = { "PWM0 (19)", pwm0V };
+    }
+    if (curActiveEgress.pwm1) {
+      float pwm1V = (curPwm1 <= 100 && curPwm1 >= 0) ? (curPwm1 / 100.0f) * 3.3f : (curPwm1 / 255.0f) * 3.3f;
+      activePins[activePinCount++] = { "PWM1 (22)", pwm1V };
+    }
+    if (curActiveEgress.d2) {
+      activePins[activePinCount++] = { "D2 (12)", (curD2 > 0) ? 3.3f : 0.0f };
+    }
+    if (curActiveEgress.d3) {
+      activePins[activePinCount++] = { "D3 (5)", (curD3 > 0) ? 3.3f : 0.0f };
+    }
+
+    if (activePinCount == 0) {
+      // No active egress outputs: Fall back to monitoring primary analog input A0
+      display.setActiveScopePins("A0 (VP)", v0);
+      display.feedScopeSample(v0);
+    } else if (activePinCount == 1) {
+      // Exactly one active output pin
+      display.setActiveScopePins(activePins[0].name, activePins[0].val);
+      display.feedScopeSample(activePins[0].val);
+    } else {
+      // Dual-trace: Plot top two active output pins (at max two values)
+      display.setActiveScopePins(activePins[0].name, activePins[0].val, activePins[1].name, activePins[1].val);
+      display.feedScopeSample(activePins[0].val, activePins[1].val);
+    }
 
     // Feed raw voltages into rock-solid auto-detection DSP engine
     display.feedInputDiagnostics(v0, v1, v2, v3, v4, v5, d0, d1, d4, d5, d6);

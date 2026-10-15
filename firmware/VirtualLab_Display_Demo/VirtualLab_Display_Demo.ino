@@ -105,7 +105,7 @@ void handleNavButton() {
     if (reading == LOW && !buttonIsPressed) {
       buttonIsPressed = true;
       display.nextScreen();
-      Serial.printf("[BUTTON] Clicked -> Switched to Screen %d/6\n", display.getScreen() + 1);
+      Serial.printf("[BUTTON] Clicked -> Switched to Screen %d/5\n", display.getScreen() + 1);
     } else if (reading == HIGH && buttonIsPressed) {
       buttonIsPressed = false;
     }
@@ -161,13 +161,12 @@ void setup() {
   Serial.println(F("  - Press GPIO 0 (BOOT) to switch to the next screen."));
   Serial.println(F("  - Theme and orientation are controlled via the Web Settings UI."));
   Serial.println(F("------------------------------------------------------"));
-  Serial.println(F("6 Interactive Modern Dashboard Screens:"));
-  Serial.println(F("  [0] Overview Telemetry (ADC Voltages, Digital Ingress, Actuators)"));
-  Serial.println(F("  [1] Waveform Studio (Mini Oscilloscope with 10Hz Sine Trace)"));
+  Serial.println(F("5 Interactive Modern Dashboard Screens:"));
+  Serial.println(F("  [0] Overview Telemetry (ADC Voltages, Digital Ingress)"));
+  Serial.println(F("  [1] Waveform Studio (Mini Oscilloscope Dual-Trace: DAC0 & PWM0)"));
   Serial.println(F("  [2] Pin Auto-Detection Map (Active/VCC/GND/Open Impedance Map)"));
   Serial.println(F("  [3] Actuators & Dials (Dual DAC Dials & PWM Spectrum Meters)"));
-  Serial.println(F("  [4] Device Diagnostics (Uptime, Free SRAM Heap, Dual-Cores)"));
-  Serial.println(F("  [5] Mobile Web Settings & Dynamic Scannable QR Code"));
+  Serial.println(F("  [4] Mobile Web Settings & Dynamic QR Code (Uptime & SRAM Heap)"));
   Serial.println(F("======================================================"));
 }
 
@@ -186,10 +185,14 @@ void loop() {
   if (nowMicros - lastScopeSampleMicros >= SCOPE_SAMPLE_INTERVAL_US) {
     lastScopeSampleMicros = nowMicros;
 
-    // Generate pure 10 Hz AC Sine Wave on DAC0 / Probe:
-    // v(t) = 1.65V + 1.45V * sin(2 * pi * 10.0 * t)  ->  range: 0.20V to 3.10V
+    // Dual-Trace Active Output Simulation:
+    // Ch 1: DAC0 (10 Hz Sine Wave: 0.20V .. 3.10V)
     float sineScope = 1.65f + 1.45f * sinf(2.0f * PI * 10.0f * t);
-    display.feedScopeSample(sineScope);
+    // Ch 2: PWM0 (5 Hz Sawtooth: 0.50V .. 2.80V)
+    float sawScope = 0.50f + 2.30f * fmodf(t * 5.0f, 1.0f);
+
+    display.setActiveScopePins("DAC0 (25)", sineScope, "PWM0 (19)", sawScope);
+    display.feedScopeSample(sineScope, sawScope);
   }
 
   // ─── 2. Multi-Channel Signal Synthesis (Analog, Digital, Actuators) ─────────

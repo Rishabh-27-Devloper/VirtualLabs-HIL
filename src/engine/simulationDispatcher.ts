@@ -191,6 +191,21 @@ export class SimulationDispatcher {
     this.inductorCurrents = {};
     this.activeHILOverrides = {};
     this._resetProbes();
+
+    // Zero-Safety Fallback: Send zeroed outputs to ESP32 when simulation stops
+    if (this.ws && this.ws.readyState === WebSocket.OPEN && Object.keys(this.hilState.lastEgressData ?? {}).length > 0) {
+      try {
+        const emptyPacket: HilEgressPacket = {
+          device_id: this.hilState.deviceId ?? 'esp32_lab_01',
+          timestamp_ms: Math.round(performance.now()),
+          outputs: {},
+        };
+        this.ws.send(JSON.stringify({ type: 'egress', payload: emptyPacket }));
+        this._logHILPacket('tx_egress', 'TX Egress (Simulation stopped: outputs fallen back to 0V)', {});
+      } catch {}
+      this.hilState.lastEgressData = {};
+    }
+
     logger.info('engine', 'Simulation STOPPED and clock reset to 0.000s.');
     this._notifyUpdate();
   }
@@ -1180,7 +1195,21 @@ export class SimulationDispatcher {
       comp.simState.logicState = { in: (outVal >= 1 ? 1 : 0) as LogicLevel };
     }
 
-    if (Object.keys(outputs).length === 0) return;
+    if (Object.keys(outputs).length === 0) {
+      if (Object.keys(this.hilState.lastEgressData ?? {}).length > 0) {
+        this.hilState.lastEgressData = {};
+        const emptyPacket: HilEgressPacket = {
+          device_id: this.hilState.deviceId ?? 'esp32_lab_01',
+          timestamp_ms: ingressTimestampMs,
+          outputs: {},
+        };
+        try {
+          this.ws.send(JSON.stringify({ type: 'egress', payload: emptyPacket }));
+          this._logHILPacket('tx_egress', 'TX Egress (Outputs disconnected/cleared -> 0V)', {});
+        } catch {}
+      }
+      return;
+    }
 
     this.hilState.lastEgressData = { ...outputs };
     const packet: HilEgressPacket = {
