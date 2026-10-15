@@ -19,26 +19,22 @@ It requires **no Wi-Fi credentials**, **no server connection**, and **no externa
 | **SCK / CLK** | **GPIO 18** | Hardware VSPI Clock |
 | **LED / BL** | **GPIO 21** (or 3.3V) | Backlight LED (Active HIGH) |
 | **SDO / MISO** | *Leave Disconnected* | Write-only display |
-| **Push Button** | **GPIO 0 (BOOT)** | Press to switch screen & HOLD. Long-press (1s) to resume auto-cycle. (Works with onboard BOOT button or external button -> GND) |
+| **Push Button** | **GPIO 0 (BOOT)** | Press to advance to the next screen. Auto-carousel is permanently stopped. (Works with onboard BOOT button or external button -> GND) |
 
 > **Tip:** If your display module has an `LED` or `BL` pin, you can connect it directly to the ESP32's **3.3V** pin for 100% constant brightness, or connect it to **GPIO 21** as configured in this sketch.
 
 ---
 
-## 2. Interactive Navigation Push Button
+## 2. Push-Button Screen Navigation (No Auto-Carousel)
 
-You do **not** need to solder an extra button to test this:
-- The ESP32's onboard **BOOT** button (connected to **GPIO 0**) is preconfigured as the navigation key!
-- For a finished enclosure, simply connect an external tactile push button between **GPIO 0** and **GND**.
+Auto-carousel is **permanently disabled**. The display acts like a professional lab benchtop instrument (oscilloscope or multimeter) where the screen **only** switches when you press the button:
+- **Onboard Button**: The ESP32's onboard **BOOT** button (GPIO 0) is ready to use out of the box with zero extra wiring.
+- **External Enclosure Button**: Connect any tactile push button between **GPIO 0** and **GND**.
 
-### Button Controls:
-- **Short Click**:
-  - Instantly advances to the **Next Screen**.
-  - **Freezes Auto-Carousel (HOLD Mode)** so you can inspect the current dashboard, oscilloscope waveform, or pin status for as long as you want without interruption.
-  - Bottom footer displays the amber **`[HOLD]`** badge and a solid amber indicator line.
-- **Long Press (1 Second)**:
-  - **Resumes Auto-Carousel (`[AUTO]`)**.
-  - Restores the animated cyan countdown progress bar and auto-rotates through all 5 screens every 4.5 seconds.
+### Operation:
+- Press the button to instantly switch to the next dashboard (`1/5` $\to$ `2/5` $\to$ `3/5` $\to$ `4/5` $\to$ `5/5` $\to$ `1/5`).
+- The display stays rock-solid on the selected screen and updates live waveforms, voltages, and dials with zero flicker.
+- The footer displays the current page index (`1/5: Overview`), the button cue (`[BTN:NEXT]`), and highlights the active page segment along the bottom cyan indicator line.
 
 ---
 
@@ -66,16 +62,14 @@ Press the **Upload** arrow ($\to$). Once flashing completes, open the Serial Mon
 
 ---
 
-## 4. What You Will See on the Screen
+## 4. 5 Interactive Lab Dashboards
 
 1. **Boot Splash Screen**:
    - Glowing Cyberpunk card with `"VirtualLab HARDWARE NODE"`.
    - Cyan animated initialization progress bar.
-2. **5 Auto-Cycling Dashboards (with [AUTO] / [HOLD] status badges)**:
+2. **5 Dashboards (Switch on Button Press)**:
    - **Page 0: Dashboard Overview**: Live ADC voltages (A0–A5), Digital I/O states, and Actuators.
    - **Page 1: Real-Time Mini Oscilloscope**: Real-time $10\text{ Hz}$ sine wave waveform, grid reticle, $V_{\text{pk-pk}}$, and frequency readout.
    - **Page 2: Smart Pin Auto-Detection Map**: Color-coded badges showing active signal detection (`ACTIVE SENSING`, `TIED TO 3.3V VCC`, `TIED TO 0.0V GND`, `DISCONNECTED`).
    - **Page 3: Actuator Gauges & PWM Meters**: Live dual analog voltmeters for DAC0/DAC1 and dynamic PWM duty bars.
    - **Page 4: System Telemetry & Diagnostics**: Live uptime counter, available Free SRAM heap, and dual-core status.
-3. **Event Notification Toast Banners**:
-   - Alert pops up at the bottom footer displaying real-time events.

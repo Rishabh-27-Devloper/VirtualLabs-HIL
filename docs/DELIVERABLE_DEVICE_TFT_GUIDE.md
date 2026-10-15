@@ -62,7 +62,7 @@ The SPI display connects to the ESP32's native **VSPI hardware bus** to deliver 
 | **SCK / CLK** | **GPIO 18** | VSPI Hardware Serial Clock |
 | **LED / BL** | **GPIO 21** or **3.3V** | Backlight control (Wired to GPIO 21 for PWM dimming, or direct 3.3V for max brightness) |
 | **SDO / MISO** | *Not Connected* | Display is write-only; leaving disconnected frees an extra ESP32 GPIO! |
-| **Push Button** | **GPIO 0 (BOOT)** | Press to advance screen & HOLD. Long press (1s) to resume auto-carousel. (One leg to GPIO 0, other to GND; internal pullup enabled). |
+| **Push Button** | **GPIO 0 (BOOT)** | Press to advance to the next screen. Auto-carousel is permanently stopped. (One leg to GPIO 0, other to GND; internal pullup enabled). |
 
 ---
 
@@ -89,16 +89,17 @@ With the display connected as above, the remaining pins provide a complete, conf
                   │                              │   PWM1 -> GPIO 22
                   │                              │   D2   -> GPIO 12 (Status)
                   │                              │   D3   -> GPIO 5  (Output)
+[Navigation Key]  │ BTN (GPIO 0 / BOOT -> GND)   │
                   └──────────────────────────────┘
 ```
 
 ---
 
-## 4. DisplayOS Architecture: 5 Auto-Cycling Pages
+## 4. DisplayOS Architecture: 5 Specialized Lab Dashboards
 
 **DisplayOS** runs as a dedicated FreeRTOS graphics task on **Core 1**, updating the screen at a smooth 20 FPS (every 50 ms) without loading Core 0's WebSocket and Wi-Fi streaming.
 
-Every **4.5 seconds**, the display smoothly cycles to the next specialized screen, complete with a live progress bar at the bottom:
+**Auto-carousel is permanently stopped.** Just like a real benchtop oscilloscope or laboratory multimeter, the screen **never** switches unexpectedly on a timer. It remains locked on the active dashboard, continuously updating live voltages, waveforms, and gauges with zero flicker, and **only advances when you physically press the navigation button**.
 
 ### Page 0: Multi-Channel Telemetry Dashboard
 - Displays all 6 Analog ADC channels ($A_0$–$A_5$) with numerical readouts and horizontal level fill bars ($0.00\text{V} - 3.30\text{V}$).
@@ -130,17 +131,12 @@ Every **4.5 seconds**, the display smoothly cycles to the next specialized scree
 - Free SRAM heap memory and dual-core FreeRTOS task status.
 - System uptime counter (`HH:MM:SS`).
 
-### 4.6 Push Button Navigation & Auto-Carousel Freeze (`[AUTO]` vs `[HOLD]`)
-To give you total hands-on control over the physical instrument, DisplayOS supports interactive push-button navigation via **GPIO 0**:
+### 4.6 Push-Button Screen Navigation (Zero Auto-Carousel)
+To give you total hands-on control over the physical instrument, DisplayOS uses interactive push-button navigation via **GPIO 0**:
 - **Zero Extra Wiring Required**: Uses the onboard **BOOT** button already present on the ESP32 development board!
 - **External Enclosure Button**: Alternatively, mount an external tactile switch on your 3D-printed device casing wired between **GPIO 0** and **GND** (internal pullup is enabled).
-- **Short Click**:
-  - Immediately advances to the **Next Screen**.
-  - **Freezes Auto-Carousel (HOLD Mode)** so you can inspect an active waveform, verify pin diagnostics, or monitor telemetry for as long as you need without interruption.
-  - Visual status badge changes to amber **`[HOLD]`** with a solid bottom indicator line.
-- **Long Press (1 Second)**:
-  - **Resumes Auto-Carousel (`[AUTO]`)**.
-  - Restores the animated cyan countdown progress bar and auto-rotates through all 5 dashboards every 4.5 seconds.
+- **Press Button**: Instantly advances to the **Next Screen** (`1/5` $\to$ `2/5` $\to$ `3/5` $\to$ `4/5` $\to$ `5/5` $\to$ `1/5`).
+- The bottom footer displays the active screen index and title (e.g. `1/5 Overview`), the button cue `[BTN:NEXT]`, and highlights the current page's segment along the bottom cyan indicator line.
 
 ---
 

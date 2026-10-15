@@ -98,8 +98,8 @@ public:
     currentScreen = 0;
     totalScreens = 5;
     lastPageSwitch = 0;
-    pageDurationMs = 4500; // 4.5 seconds per screen
-    autoCycleEnabled = true;
+    pageDurationMs = 0; // Auto-cycle permanently disabled; manual button switch only
+    autoCycleEnabled = false;
     manualPageTriggered = false;
     lastScopeUpdate = 0;
     scopeWriteIdx = 0;
@@ -218,7 +218,7 @@ public:
     }
   }
 
-  void updateFooter(float progressPct) {
+  void updateFooter(float progressPct = 0.0f) {
     if (toastActive && millis() < toastExpiresAt) {
       // Display active toast notification instead of page dots
       tft->fillRect(10, 222, 300, 14, OS_COLOR_AMBER);
@@ -236,7 +236,7 @@ public:
     // Page indicator dots: [● ○ ○ ○ ○]
     tft->setTextSize(1);
     for (int p = 0; p < totalScreens; p++) {
-      int x = 10 + (p * 18);
+      int x = 12 + (p * 18);
       int y = 224;
       if (p == currentScreen) {
         tft->fillCircle(x, y + 4, 4, OS_COLOR_CYAN);
@@ -245,44 +245,29 @@ public:
       }
     }
 
-    // Screen Name Label
-    tft->setTextColor(OS_COLOR_SLATE, OS_COLOR_PANEL);
-    tft->setCursor(104, 224);
+    // Active Screen Name Label
+    tft->setTextColor(OS_COLOR_WHITE, OS_COLOR_PANEL);
+    tft->setCursor(108, 224);
     switch (currentScreen) {
-      case 0: tft->print("Overview  "); break;
-      case 1: tft->print("Scope 10Hz"); break;
-      case 2: tft->print("Pin Map   "); break;
-      case 3: tft->print("Actuators "); break;
-      case 4: tft->print("Telemetry "); break;
+      case 0: tft->print("1/5 Overview"); break;
+      case 1: tft->print("2/5 Oscilloscope"); break;
+      case 2: tft->print("3/5 Pin Map"); break;
+      case 3: tft->print("4/5 Actuators"); break;
+      case 4: tft->print("5/5 Diagnostics"); break;
     }
 
-    // Carousel Mode Indicator: [AUTO] in Green or [HOLD] in Amber
-    tft->setCursor(174, 224);
-    if (autoCycleEnabled) {
-      tft->setTextColor(OS_COLOR_GREEN, OS_COLOR_PANEL);
-      tft->print("[AUTO]");
-    } else {
-      tft->setTextColor(OS_COLOR_AMBER, OS_COLOR_PANEL);
-      tft->print("[HOLD]");
-    }
+    // Hardware Button Navigation Prompt
+    tft->setTextColor(OS_COLOR_CYAN, OS_COLOR_PANEL);
+    tft->setCursor(224, 224);
+    tft->print("[BTN:NEXT]");
 
-    // Navigation Button Cue
-    tft->setTextColor(OS_COLOR_SLATE, OS_COLOR_PANEL);
-    tft->setCursor(218, 224);
-    tft->print("IO0:NEXT");
-
-    // Auto-Cycle countdown progress bar at bottom line (Y=239)
-    if (autoCycleEnabled) {
-      int fillW = constrain((int)(progressPct * 320.0f), 0, 320);
-      tft->drawFastHLine(0, 239, fillW, OS_COLOR_CYAN);
-      tft->drawFastHLine(fillW, 239, 320 - fillW, OS_COLOR_BORDER);
-    } else {
-      // In HOLD mode, draw a solid amber accent line indicating frozen page
-      tft->drawFastHLine(0, 239, 320, OS_COLOR_AMBER);
-    }
+    // Static Bottom Accent Line with active segment indicator
+    tft->drawFastHLine(0, 239, 320, OS_COLOR_BORDER);
+    int segW = 64; // 320 / 5
+    tft->drawFastHLine(currentScreen * segW, 239, segW, OS_COLOR_CYAN);
   }
 
-  // ─── Manual Screen Navigation & Carousel Control ──────────
+  // ─── Manual Screen Navigation (Button Driven Only) ────────
   void nextScreen() {
     currentScreen = (currentScreen + 1) % totalScreens;
     manualPageTriggered = true;
@@ -790,25 +775,17 @@ public:
     }
 
     unsigned long now = millis();
-
-    // Auto-Cycle and Manual Page Logic
-    float progress = (now - lastPageSwitch) / (float)pageDurationMs;
     bool initialRender = false;
 
+    // Screen ONLY changes when user presses the physical navigation button
     if (manualPageTriggered) {
       manualPageTriggered = false;
       initialRender = true;
-      progress = 0.0f;
-    } else if (autoCycleEnabled && (now - lastPageSwitch >= pageDurationMs)) {
-      lastPageSwitch = now;
-      currentScreen = (currentScreen + 1) % totalScreens;
-      initialRender = true;
-      progress = 0.0f;
     }
 
     // Always update global header & footer
     updateHeader(isWifiConnected, isWsConnected, rssi, devId, now / 1000);
-    updateFooter(progress);
+    updateFooter();
 
     // Render active screen
     renderPage(currentScreen, initialRender, a, d, dac, pwm, dOut, devId, ip, host, port);

@@ -63,43 +63,27 @@ const int TFT_LED  = 21; // Backlight control (or tie to 3.3V)
 const int HW_BTN_NAV = 0; // GPIO 0 (Onboard BOOT button, or external tactile button -> GND)
 DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
 
-// Navigation Button Debouncing & Long Press Detection
-bool lastBtnReading = HIGH;
-bool btnState = HIGH;
+// Navigation Button Debouncing & Direct Screen Switch
+bool lastBtnState = HIGH;
 unsigned long lastBtnDebounce = 0;
-unsigned long btnPressStart = 0;
-bool btnHeldHandled = false;
 
 void handleHardwareNavButton() {
   int reading = digitalRead(HW_BTN_NAV);
-  if (reading != lastBtnReading) {
+  if (reading != lastBtnState && (millis() - lastBtnDebounce) > 40) {
     lastBtnDebounce = millis();
-  }
-  if ((millis() - lastBtnDebounce) > 35) {
-    if (reading != btnState) {
-      btnState = reading;
-      if (btnState == LOW) {
-        btnPressStart = millis();
-        btnHeldHandled = false;
-      } else {
-        unsigned long dur = millis() - btnPressStart;
-        if (!btnHeldHandled && dur >= 35 && dur < 1000) {
-          display.nextScreen();
-          display.setAutoCycle(false);
-          display.notifyEvent("[HOLD] Auto-Cycle Paused");
-        }
-      }
+    lastBtnState = reading;
+    if (reading == LOW) {
+      display.nextScreen();
+      const char* screenNames[] = {
+        "Page 1/5: Overview",
+        "Page 2/5: Oscilloscope",
+        "Page 3/5: Pin Map",
+        "Page 4/5: Actuators",
+        "Page 5/5: Diagnostics"
+      };
+      display.notifyEvent(screenNames[display.getScreen()]);
     }
   }
-  if (btnState == LOW && !btnHeldHandled) {
-    if (millis() - btnPressStart >= 1000) {
-      btnHeldHandled = true;
-      bool newState = !display.isAutoCycleEnabled();
-      display.setAutoCycle(newState);
-      display.notifyEvent(newState ? "[AUTO] Auto-Cycle Resumed" : "[HOLD] Auto-Cycle Paused");
-    }
-  }
-  lastBtnReading = reading;
 }
 #endif
 
