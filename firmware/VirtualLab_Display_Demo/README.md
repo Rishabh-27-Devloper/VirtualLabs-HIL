@@ -25,7 +25,23 @@ It requires **no Wi-Fi credentials**, **no server connection**, and **no externa
 
 ---
 
-## 2. Push-Button Screen Navigation (No Auto-Carousel)
+## 2. Display Orientation Setting (`TFT_ORIENTATION`)
+
+Standard 2.8-inch TFT LCD modules are natively manufactured as **240x320 Portrait** displays. You can configure the orientation directly at the top of the sketch:
+
+```cpp
+#define TFT_ORIENTATION 0  // 0 = Portrait (240x320)  — Native Vertical / Handheld Instrument [DEFAULT]
+                           // 1 = Landscape (320x240) — Horizontal Benchtop View
+                           // 2 = Portrait Inverted (240x320)
+                           // 3 = Landscape Inverted (320x240)
+```
+
+- **Portrait Mode (`0` or `2`)**: Custom designed for the vertical 240x320 form factor. All 6 ADC cards, digital tiles, oscilloscope frame, pin auto-detection table, and dials fit inside the 240-pixel screen width with zero clipping!
+- **Landscape Mode (`1` or `3`)**: Reconfigures the UI into the wide 320x240 benchtop layout.
+
+---
+
+## 3. Push-Button Screen Navigation (No Auto-Carousel)
 
 Auto-carousel is **permanently disabled**. The display acts like a professional lab benchtop instrument (oscilloscope or multimeter) where the screen **only** switches when you press the button:
 - **Onboard Button**: The ESP32's onboard **BOOT** button (GPIO 0) is ready to use out of the box with zero extra wiring.

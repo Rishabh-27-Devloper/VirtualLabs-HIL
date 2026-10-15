@@ -61,6 +61,7 @@ const int TFT_MOSI = 23; // VSPI MOSI (Hardware SPI)
 const int TFT_SCK  = 18; // VSPI SCK (Hardware SPI)
 const int TFT_LED  = 21; // Backlight control (or tie to 3.3V)
 const int HW_BTN_NAV = 0; // GPIO 0 (Onboard BOOT button, or external tactile button -> GND)
+const int TFT_ORIENTATION = 0; // 0 = Portrait (240x320), 1 = Landscape (320x240)
 DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
 
 // Navigation Button Debouncing & Direct Screen Switch
@@ -557,8 +558,8 @@ void setup() {
   dataMutex = xSemaphoreCreateMutex();
 
 #if ENABLE_TFT_DISPLAY
-  // Initialize 2.8" ILI9341 SPI DisplayOS
-  display.begin();
+  // Initialize 2.8" ILI9341 SPI DisplayOS in Portrait or Landscape
+  display.begin(TFT_ORIENTATION);
 #endif
 
   // Create Core 0 Task (Network, Web Server & WebSocket TLS Client)

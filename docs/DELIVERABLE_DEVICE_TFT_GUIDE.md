@@ -99,6 +99,18 @@ With the display connected as above, the remaining pins provide a complete, conf
 
 **DisplayOS** runs as a dedicated FreeRTOS graphics task on **Core 1**, updating the screen at a smooth 20 FPS (every 50 ms) without loading Core 0's WebSocket and Wi-Fi streaming.
 
+### 4.1 Dual Orientation Engine (Portrait 240x320 & Landscape 320x240)
+The graphics engine natively supports both orientations:
+- **Portrait Mode (`TFT_ORIENTATION 0` - 240x320) [DEFAULT]**: Tailored specifically for handheld deliverable instruments (multimeter form-factor). All 6 ADC cards, digital tiles, oscilloscope frame, pin auto-detection table, and dials fit inside the 240-pixel screen width with zero clipping.
+- **Landscape Mode (`TFT_ORIENTATION 1` or `3` - 320x240)**: Reconfigures all elements into a wide benchtop layout.
+
+### 4.2 Zero-Flicker Differential Redraw Engine
+- **Setup Screen Fix**: The Wi-Fi Captive Portal screen is rendered **once** when entering AP mode, eliminating the violent 20 Hz `fillScreen` strobe.
+- **Oscilloscope Differential Trace Erasing**: Erases only the previous line trace coordinates rather than performing full-area canvas wipes, achieving crystal-clear, flicker-free waveform rendering.
+- **Opaque Typography**: Live numerical readouts overwrite directly with background glyph fills, avoiding full rectangular clearing.
+- **27 MHz SPI Clock**: Configured for clean signal integrity over standard breadboard jumper wires.
+
+### 4.3 Permanent Manual Navigation
 **Auto-carousel is permanently stopped.** Just like a real benchtop oscilloscope or laboratory multimeter, the screen **never** switches unexpectedly on a timer. It remains locked on the active dashboard, continuously updating live voltages, waveforms, and gauges with zero flicker, and **only advances when you physically press the navigation button**.
 
 ### Page 0: Multi-Channel Telemetry Dashboard

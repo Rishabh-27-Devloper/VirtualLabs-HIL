@@ -61,6 +61,13 @@
 #define TFT_RST    4  // Reset (-1 if hardwired to ESP32 EN pin)
 #define TFT_LED   21  // Backlight LED (or hardwired to 3.3V)
 
+// ─── Display Orientation Setting ──────────────────────────────────────────────
+// 0 = Portrait (240x320)  — Native Vertical / Handheld Instrument [DEFAULT]
+// 1 = Landscape (320x240) — Horizontal Benchtop View
+// 2 = Portrait Inverted (240x320)
+// 3 = Landscape Inverted (320x240)
+#define TFT_ORIENTATION 0
+
 // ─── Push Button Screen Navigation Configuration ──────────────────────────────
 // GPIO 0 connects to the onboard "BOOT" button present on almost every ESP32 board.
 // You can also connect an external tactile push button between GPIO 0 and GND!
@@ -141,9 +148,10 @@ void setup() {
   setupNavButton();
 
   // Initialize DisplayOS (Starts SPI, clears screen, renders splash screen)
-  display.begin();
+  display.begin(TFT_ORIENTATION);
 
   Serial.println(F("DisplayOS Initialized successfully!"));
+  Serial.printf ("Display Mode: %s\n", (TFT_ORIENTATION == 1 || TFT_ORIENTATION == 3) ? "LANDSCAPE (320x240)" : "PORTRAIT (240x320 - Handheld)");
   Serial.println(F("Screen Navigation:"));
   Serial.println(F("  - Press Button (BOOT / GPIO 0): Switch to Next Screen"));
   Serial.println(F("  - Screen stays solid on active dashboard; auto-carousel is permanently disabled."));
