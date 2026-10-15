@@ -4,24 +4,22 @@
  * ==============================================================================
  * Compatible with 2.8" SPI TFT LCD (ST7789 or ILI9341 controller, 240x320).
  *
- * MAJOR NEW CAPABILITIES:
+ * MAJOR CAPABILITIES:
  *   1. Modern Smartphone Visual Architecture:
- *      - Status Bar: Digital clock, Wi-Fi stepped bars, battery icon, LIVE pill.
+ *      - Status Bar: Digital clock (Live NTP or ticking uptime), Wi-Fi bars,
+ *        connection status indicator dot (Green LIVE, Amber SYNC, Red OFFLINE).
  *      - Top App Bar: Bold page titles, subtitle breadcrumbs, hairline separators.
  *      - Card Surfaces: Rounded corners (iOS/Material style), elevated depth.
  *      - Bottom Dock: Modern capsule indicators, home bar indicator pill.
- *   2. True Dark Mode & Light Mode Theme Engine:
- *      - Instant runtime switching via toggleTheme() or Double-Clicking BOOT button!
- *      - Dark Theme: Deep Obsidian Space (#0B0F19), Neon Cyan, Emerald, Violet.
- *      - Light Theme: Crisp Apple Slate (#F8FAFC), Clean White cards, Forest Green.
- *   3. Settings & Web Control Page with Scannable QR Code:
- *      - ISO/IEC 18004 compliant 29x29 QR Code for http://192.168.4.1/settings
- *      - High-contrast pure white card with 3x3 modules readable by any phone.
- *      - On-screen toggles for Theme, Orientation, and Hardware Driver.
- *   4. Vector Graphic Icons (Handcrafted for Adafruit GFX):
- *      - Wi-Fi 4-bar signal, battery cell, lightning bolt, sine wave, chip, gear.
- *   5. Dual Orientation: Native 240x320 Portrait and 320x240 Landscape.
- *   6. 100% Zero-Flicker Differential Redraw Engine preserved across all pages.
+ *   2. Web-Driven Theme & Orientation Control:
+ *      - Settings are managed via the Web UI (opened via dynamic QR Code).
+ *      - Physical button strictly performs simple, clean single-click screen switching.
+ *   3. Dynamic Scannable QR Code on Settings Page:
+ *      - Dynamically generated using ricmoo/QRCode for the active IP address:
+ *        http://<current_ip>/settings
+ *      - Displays active Wi-Fi SSID and clear connection instructions.
+ *   4. Zero-Flicker Differential Redraw Engine.
+ *   5. Smart Pin Auto-Detection with DSP Hysteresis Latch (Zero Flapping).
  * ==============================================================================
  */
 
@@ -31,6 +29,8 @@
 #include <Arduino.h>
 #include <SPI.h>
 #include <Adafruit_GFX.h>
+#include <time.h>
+#include "qrcode.h"
 
 #ifdef USE_ST7789_DRIVER
   #include <Adafruit_ST7789.h>
@@ -57,44 +57,10 @@ struct OSTheme {
   uint16_t barTrough;  // Unfilled progress track
 };
 
-// ─── ISO-Compliant 29x29 QR Code Matrix for: http://192.168.4.1/settings ─────
-const uint8_t SETTINGS_QR_SIZE = 29;
-const uint8_t SETTINGS_QR_DATA[29][4] = {
-  { 0xFE, 0xFE, 0x83, 0xF8 },
-  { 0x82, 0x1F, 0x1A, 0x08 },
-  { 0xBA, 0x32, 0x4A, 0xE8 },
-  { 0xBA, 0xA8, 0x2A, 0xE8 },
-  { 0xBA, 0xF8, 0x62, 0xE8 },
-  { 0x82, 0xC0, 0xB2, 0x08 },
-  { 0xFE, 0xAA, 0xAB, 0xF8 },
-  { 0x00, 0x9D, 0xE8, 0x00 },
-  { 0x8B, 0xDC, 0x5F, 0xC8 },
-  { 0x98, 0xF6, 0xE6, 0xF8 },
-  { 0xEA, 0x18, 0xAA, 0x08 },
-  { 0xF9, 0xBA, 0x55, 0x18 },
-  { 0xDB, 0x27, 0xD1, 0x10 },
-  { 0x59, 0x60, 0x26, 0xD8 },
-  { 0xA6, 0x5F, 0x2D, 0xA8 },
-  { 0x2D, 0x05, 0xFE, 0x98 },
-  { 0xC6, 0x34, 0x48, 0x50 },
-  { 0x9C, 0x8E, 0x8A, 0x98 },
-  { 0x17, 0x58, 0x89, 0xE8 },
-  { 0x0D, 0x42, 0x65, 0x18 },
-  { 0xF7, 0xDF, 0xBF, 0xC8 },
-  { 0x00, 0x88, 0x68, 0x88 },
-  { 0xFE, 0xD7, 0x3A, 0xE8 },
-  { 0x82, 0x2D, 0x88, 0x80 },
-  { 0xBA, 0x84, 0x1F, 0x88 },
-  { 0xBA, 0x22, 0xB1, 0x70 },
-  { 0xBA, 0x34, 0xD9, 0x58 },
-  { 0x82, 0x50, 0x6A, 0x18 },
-  { 0xFE, 0x99, 0xB8, 0x10 }
-};
-
 // ─── Pin Auto-Detection States ────────────────────────────────────────────────
 enum PinConnectionState {
   PIN_STATE_OPEN,        // Floating / Disconnected
-  PIN_STATE_ACTIVE,      // Active fluctuating signal
+  PIN_STATE_ACTIVE,      // Active fluctuating signal (sine, pwm, sensor wave)
   PIN_STATE_VCC,         // Tied to +3.3V rail
   PIN_STATE_GND,         // Tied to 0.0V Ground
   PIN_STATE_DIGITAL_HI,  // Digital HIGH (1)
@@ -103,11 +69,15 @@ enum PinConnectionState {
 
 struct PinDiagnostic {
   float currentVoltage;
+  float samples[30];
+  int sampleIdx;
+  int sampleCount;
   float minVoltage;
   float maxVoltage;
   float variance;
-  int rawSamples;
   PinConnectionState state;
+  PinConnectionState candidateState;
+  int candidateCount;
 };
 
 class DisplayOS {
@@ -141,10 +111,14 @@ private:
   PinDiagnostic diagA[6];
   int diagD[5];
 
-  // Toast Banner State
+  // Toast Banner State (Reserved for system alerts)
   char toastMessage[48];
   unsigned long toastExpiresAt;
   bool toastActive;
+
+  // Active Connection Metadata for Dynamic QR
+  char currentSSID[48];
+  char currentIP[32];
 
 public:
   DisplayOS(int cs, int dc, int rst = -1, int bl = -1) {
@@ -171,12 +145,28 @@ public:
     toastActive = false;
     toastExpiresAt = 0;
 
+    strncpy(currentSSID, "VirtualLab-WiFi", sizeof(currentSSID) - 1);
+    currentSSID[sizeof(currentSSID) - 1] = '\0';
+    strncpy(currentIP, "192.168.4.1", sizeof(currentIP) - 1);
+    currentIP[sizeof(currentIP) - 1] = '\0';
+
     // Default to Dark Mode
     applyTheme(true);
 
     for (int i = 0; i < SCOPE_BUFFER_SIZE; i++) scopeWaveform[i] = 1.65f;
     for (int i = 0; i < 240; i++) lastScopePlotY[i] = -1;
-    for (int i = 0; i < 6; i++) diagA[i] = { 0.0f, 3.3f, 0.0f, 0.0f, 0, PIN_STATE_OPEN };
+    for (int i = 0; i < 6; i++) {
+      diagA[i].currentVoltage = 0.0f;
+      for (int s = 0; s < 30; s++) diagA[i].samples[s] = 0.0f;
+      diagA[i].sampleIdx = 0;
+      diagA[i].sampleCount = 0;
+      diagA[i].minVoltage = 0.0f;
+      diagA[i].maxVoltage = 0.0f;
+      diagA[i].variance = 0.0f;
+      diagA[i].state = PIN_STATE_OPEN;
+      diagA[i].candidateState = PIN_STATE_OPEN;
+      diagA[i].candidateCount = 0;
+    }
     for (int i = 0; i < 5; i++) diagD[i] = 0;
   }
 
@@ -230,12 +220,11 @@ public:
     applyTheme(dark);
     tft->fillScreen(theme.bg);
     drawGlobalFrame();
-    renderPage(currentScreen, true);
+    renderPage(currentScreen, true, nullptr, nullptr, nullptr, nullptr, nullptr, "esp32", currentIP, "localhost", 443, currentSSID);
   }
 
   void toggleTheme() {
     setTheme(!isDarkMode);
-    notifyEvent(isDarkMode ? "Theme: Dark Mode" : "Theme: Light Mode");
   }
 
   bool getThemeMode() const {
@@ -250,13 +239,12 @@ public:
     scrH = tft->height();
     tft->fillScreen(theme.bg);
     drawGlobalFrame();
-    renderPage(currentScreen, true);
+    renderPage(currentScreen, true, nullptr, nullptr, nullptr, nullptr, nullptr, "esp32", currentIP, "localhost", 443, currentSSID);
   }
 
   void toggleOrientation() {
     int nextRot = isLandscape() ? 0 : 1;
     setOrientation(nextRot);
-    notifyEvent(isLandscape() ? "Orient: Landscape" : "Orient: Portrait");
   }
 
   // ─── Initialization & Hardware Boot ─────────────────────────────────────────
@@ -303,16 +291,6 @@ public:
     }
   }
 
-  void drawBatteryIcon(int x, int y, int pct, uint16_t borderCol, uint16_t fillCol) {
-    tft->drawRoundRect(x, y, 16, 9, 2, borderCol);
-    tft->fillRect(x + 16, y + 2, 2, 5, borderCol); // Terminal bump
-    int fillW = constrain((pct * 12) / 100, 1, 12);
-    tft->fillRect(x + 2, y + 2, fillW, 5, fillCol);
-    if (fillW < 12) {
-      tft->fillRect(x + 2 + fillW, y + 2, 12 - fillW, 5, theme.barTrough);
-    }
-  }
-
   void drawVoltIcon(int x, int y, uint16_t col) {
     tft->drawLine(x + 2, y, x, y + 4, col);
     tft->drawLine(x, y + 4, x + 3, y + 4, col);
@@ -337,27 +315,42 @@ public:
     }
   }
 
-  void drawQRCode(int cx, int cy, int modulePx = 3) {
-    int totalPx = SETTINGS_QR_SIZE * modulePx;
-    int quietZone = 4 * modulePx;
+  // ─── Dynamic QR Code Generator (Uses vendored ricmoo/QRCode) ────────────────
+  void drawDynamicQRCode(const char* url, int cx, int cy, int modulePx = 3) {
+    QRCode qrcode;
+    // Buffer for up to version 4 QR Code (33x33 modules = ~137 bytes)
+    uint8_t qrcodeBytes[140];
+    int8_t err = qrcode_initText(&qrcode, qrcodeBytes, 3, ECC_LOW, url);
+    if (err != 0) {
+      err = qrcode_initText(&qrcode, qrcodeBytes, 4, ECC_LOW, url);
+    }
+    if (err != 0) {
+      tft->fillRect(cx - 40, cy - 40, 80, 80, theme.panel);
+      tft->setTextColor(theme.red, theme.panel);
+      tft->setTextSize(1);
+      tft->setCursor(cx - 26, cy - 4);
+      tft->print("QR Too Long");
+      return;
+    }
+
+    int qrSize = qrcode.size;
+    int totalPx = qrSize * modulePx;
+    int quietZone = 3 * modulePx;
     int cardW = totalPx + (quietZone * 2);
     int cardH = cardW;
     int cardX = cx - (cardW / 2);
     int cardY = cy - (cardH / 2);
 
-    // Pure white rounded card surface for maximum optical scan contrast
-    tft->fillRoundRect(cardX, cardY, cardW, cardH, 8, 0xFFFF);
-    tft->drawRoundRect(cardX, cardY, cardW, cardH, 8, theme.border);
+    // Pure white rounded card surface for optimal optical scanner read rate
+    tft->fillRoundRect(cardX, cardY, cardW, cardH, 6, 0xFFFF);
+    tft->drawRoundRect(cardX, cardY, cardW, cardH, 6, theme.border);
 
     int startX = cardX + quietZone;
     int startY = cardY + quietZone;
 
-    for (int r = 0; r < SETTINGS_QR_SIZE; r++) {
-      for (int c = 0; c < SETTINGS_QR_SIZE; c++) {
-        int byteIdx = c / 8;
-        int bitIdx = 7 - (c % 8);
-        bool isDark = (SETTINGS_QR_DATA[r][byteIdx] >> bitIdx) & 0x01;
-        if (isDark) {
+    for (uint8_t r = 0; r < qrSize; r++) {
+      for (uint8_t c = 0; c < qrSize; c++) {
+        if (qrcode_getModule(&qrcode, c, r)) {
           tft->fillRect(startX + (c * modulePx), startY + (r * modulePx), modulePx, modulePx, 0x0000);
         }
       }
@@ -408,15 +401,15 @@ public:
     tft->fillRect(0, 0, scrW, 20, theme.statusBar);
     tft->drawFastHLine(0, 19, scrW, theme.border);
 
-    // Left: Mini Brand / Time Indicator
+    // Left: Live Real-Time Clock or Uptime (Updated live in updateHeader)
     tft->setTextSize(1);
-    tft->setTextColor(theme.textSec, theme.statusBar);
+    tft->setTextColor(theme.textPri, theme.statusBar);
     tft->setCursor(8, 6);
-    tft->print("10:24"); // Smartphone Clock
+    tft->print("00:00");
 
     // Center: Subtle Lab Badge
     tft->setTextColor(theme.cyan, theme.statusBar);
-    tft->setCursor(isLandscape() ? 120 : 68, 6);
+    tft->setCursor(isLandscape() ? 120 : 66, 6);
     tft->print(isLandscape() ? "VIRTUALLAB-HIL NODE" : "VL-HIL 2.8\"");
 
     // 2. Bottom Navigation Dock Bar (y = scrH - 26..scrH - 1)
@@ -424,7 +417,7 @@ public:
     tft->fillRect(0, navY, scrW, 26, theme.statusBar);
     tft->drawFastHLine(0, navY, scrW, theme.border);
 
-    // iOS Home Indicator pill at very bottom
+    // Home Indicator pill at very bottom
     int pillW = isLandscape() ? 64 : 44;
     tft->fillRoundRect((scrW - pillW) / 2, scrH - 4, pillW, 2, 1, theme.border);
   }
@@ -432,39 +425,61 @@ public:
   void updateHeader(bool isWifiConnected, bool isWsConnected, int rssi, const char* devId, unsigned long uptimeSec) {
     tft->setTextSize(1);
 
-    // Status Bar Right Area: Signal Stepped Bars + Battery + Live Badge
-    int rightX = scrW - 74;
+    // 1. Live Real-Time Clock / Uptime Ticker
+    time_t nowTime = time(nullptr);
+    struct tm timeinfo;
+    char timeBuf[10];
+    if (nowTime > 1600000000 && localtime_r(&nowTime, &timeinfo)) {
+      // Wall-clock time synced via NTP (HH:MM)
+      snprintf(timeBuf, sizeof(timeBuf), "%02d:%02d", timeinfo.tm_hour, timeinfo.tm_min);
+    } else {
+      // Offline / Boot: Ticking elapsed uptime (MM:SS)
+      unsigned long m = (uptimeSec / 60) % 60;
+      unsigned long s = uptimeSec % 60;
+      snprintf(timeBuf, sizeof(timeBuf), "%02lu:%02lu", m, s);
+    }
+    tft->setTextColor(theme.textPri, theme.statusBar);
+    tft->setCursor(8, 6);
+    tft->print(timeBuf);
 
-    // Stepped Wi-Fi Bars
+    // 2. Status Bar Right Area: Signal Stepped Bars + Connection Status Indicator Dot
+    int rightX = scrW - 68;
+
+    // Stepped Wi-Fi Signal Bars
     drawWifiIcon(rightX, 4, isWifiConnected ? rssi : -100, isWifiConnected ? theme.green : theme.amber);
 
-    // Smartphone Battery Icon (Simulated Full Bench Power)
-    drawBatteryIcon(rightX + 16, 5, 100, theme.textSec, theme.green);
+    // Status Indicator Dot & Label (NO fake battery icon!)
+    uint16_t statusCol;
+    const char* statusTxt;
 
-    // Live Pill Badge
-    tft->setCursor(rightX + 38, 6);
     if (isWsConnected) {
-      tft->setTextColor(theme.green, theme.statusBar);
-      tft->print("LIVE");
+      statusCol = theme.green;
+      statusTxt = "LIVE";
     } else if (isWifiConnected) {
-      tft->setTextColor(theme.amber, theme.statusBar);
-      tft->print("SYNC");
+      statusCol = theme.amber;
+      statusTxt = "SYNC";
     } else {
-      tft->setTextColor(theme.red, theme.statusBar);
-      tft->print("OFFL");
+      statusCol = theme.red;
+      statusTxt = "OFFL";
     }
+
+    int dotX = rightX + 22;
+    tft->fillCircle(dotX, 9, 3, statusCol);
+
+    tft->setTextColor(statusCol, theme.statusBar);
+    tft->setCursor(dotX + 6, 6);
+    tft->print(statusTxt);
   }
 
   void updateFooter() {
     int navY = scrH - 26;
 
-    // Toast Override Banner
+    // Toast Override Banner (Only when active system toast exists)
     if (toastActive && millis() < toastExpiresAt) {
       tft->fillRoundRect(6, navY + 3, scrW - 12, 18, 9, theme.amber);
       tft->setTextColor(0x0000, theme.amber);
       tft->setTextSize(1);
       tft->setCursor(12, navY + 7);
-      tft->print("EVENT: ");
       tft->print(toastMessage);
       return;
     } else if (toastActive) {
@@ -526,7 +541,7 @@ public:
   void notifyEvent(const char* msg) {
     strncpy(toastMessage, msg, sizeof(toastMessage) - 1);
     toastMessage[sizeof(toastMessage) - 1] = '\0';
-    toastExpiresAt = millis() + 1800;
+    toastExpiresAt = millis() + 2000;
     toastActive = true;
   }
 
@@ -537,26 +552,55 @@ public:
     if (val > vMaxScope) vMaxScope = val;
   }
 
+  // ─── Rock-Solid Pin Diagnostics DSP (No Flapping or Bouncing) ──────────────
   void feedInputDiagnostics(float a0, float a1, float a2, float a3, float a4, float a5,
                             int d0, int d1, int d4, int d5, int d6) {
     float a[6] = { a0, a1, a2, a3, a4, a5 };
     for (int i = 0; i < 6; i++) {
       diagA[i].currentVoltage = a[i];
-      if (a[i] < diagA[i].minVoltage) diagA[i].minVoltage = a[i];
-      if (a[i] > diagA[i].maxVoltage) diagA[i].maxVoltage = a[i];
-      diagA[i].variance = diagA[i].maxVoltage - diagA[i].minVoltage;
-      diagA[i].rawSamples++;
+      diagA[i].samples[diagA[i].sampleIdx] = a[i];
+      diagA[i].sampleIdx = (diagA[i].sampleIdx + 1) % 30;
+      if (diagA[i].sampleCount < 30) diagA[i].sampleCount++;
 
-      if (diagA[i].rawSamples > 60) {
-        diagA[i].minVoltage = a[i];
-        diagA[i].maxVoltage = a[i];
-        diagA[i].rawSamples = 0;
+      // Compute peak-to-peak variance across 30-sample ring buffer (~300ms)
+      float vMin = diagA[i].samples[0];
+      float vMax = diagA[i].samples[0];
+      for (int s = 1; s < diagA[i].sampleCount; s++) {
+        if (diagA[i].samples[s] < vMin) vMin = diagA[i].samples[s];
+        if (diagA[i].samples[s] > vMax) vMax = diagA[i].samples[s];
+      }
+      diagA[i].minVoltage = vMin;
+      diagA[i].maxVoltage = vMax;
+      diagA[i].variance = vMax - vMin;
+
+      // Classify candidate state using realistic electrical impedance criteria
+      PinConnectionState rawCandidate = PIN_STATE_OPEN;
+      if (diagA[i].sampleCount >= 10) {
+        if (vMax < 0.08f && diagA[i].variance < 0.06f) {
+          // Hardwired solid Ground wire (0.0V DC with negligible noise)
+          rawCandidate = PIN_STATE_GND;
+        } else if (vMin > 3.15f && diagA[i].variance < 0.06f) {
+          // Hardwired solid 3.3V Power Rail (3.3V DC with negligible noise)
+          rawCandidate = PIN_STATE_VCC;
+        } else if (diagA[i].variance >= 0.45f) {
+          // Active fluctuating signal / wave above ambient breadboard hum
+          rawCandidate = PIN_STATE_ACTIVE;
+        } else {
+          // Open / Floating pin picking up ambient EMI hum (0.1V - 0.35V p-p)
+          rawCandidate = PIN_STATE_OPEN;
+        }
       }
 
-      if (diagA[i].variance > 0.08f) diagA[i].state = PIN_STATE_ACTIVE;
-      else if (a[i] >= 3.20f) diagA[i].state = PIN_STATE_VCC;
-      else if (a[i] <= 0.04f) diagA[i].state = PIN_STATE_GND;
-      else diagA[i].state = PIN_STATE_OPEN;
+      // Hysteresis Latch Filter: Require candidate consistency before updating state
+      if (rawCandidate == diagA[i].candidateState) {
+        diagA[i].candidateCount++;
+        if (diagA[i].candidateCount >= 10) {
+          diagA[i].state = rawCandidate;
+        }
+      } else {
+        diagA[i].candidateState = rawCandidate;
+        diagA[i].candidateCount = 1;
+      }
     }
     diagD[0] = d0; diagD[1] = d1; diagD[2] = d4; diagD[3] = d5; diagD[4] = d6;
   }
@@ -776,7 +820,7 @@ public:
       lastScopePlotCount = 0;
     }
 
-    // ─── Zero-Flicker Differential Waveform Rendering ───────────
+    // Zero-Flicker Differential Waveform Rendering
     int plotPoints = min(scopeW - 4, SCOPE_BUFFER_SIZE);
     uint16_t scopeBg = theme.isDark ? 0x0000 : 0xFFFF;
 
@@ -1052,116 +1096,131 @@ public:
     tft->print("READY & LIVE   ");
   }
 
-  // ─── Page 5: Mobile Web Settings & Scannable QR Code ────────────────────────
-  void drawPage5(bool isInitial) {
+  // ─── Page 5: Mobile Web Settings & Dynamic Scannable QR Code ────────────────
+  void drawPage5(bool isInitial, const char* activeSSID = "VirtualLab-WiFi", const char* activeIP = "192.168.4.1") {
     if (!isInitial) return;
 
+    if (activeSSID && activeSSID[0]) {
+      strncpy(currentSSID, activeSSID, sizeof(currentSSID) - 1);
+      currentSSID[sizeof(currentSSID) - 1] = '\0';
+    }
+    if (activeIP && activeIP[0]) {
+      strncpy(currentIP, activeIP, sizeof(currentIP) - 1);
+      currentIP[sizeof(currentIP) - 1] = '\0';
+    }
+
+    char settingsUrl[64];
+    snprintf(settingsUrl, sizeof(settingsUrl), "http://%s/settings", currentIP);
+
     tft->fillRect(0, 44, scrW, scrH - 70, theme.bg);
-    drawScreenHeader("MOBILE WEB SETTINGS", "Scan QR with Phone to Open Settings");
+    drawScreenHeader("MOBILE WEB SETTINGS", "Scan QR Code with Phone for Web UI");
 
     if (isLandscape()) {
-      // Landscape: Left QR Code Card, Right Settings Toggles
-      int qrCx = 68;
-      int qrCy = 118;
-      drawQRCode(qrCx, qrCy, 3);
+      // ── Landscape (320x240): Left QR Card, Right Instruction Card ──
+      int qrCx = 66;
+      int qrCy = 114;
+      drawDynamicQRCode(settingsUrl, qrCx, qrCy, 3);
 
       tft->setTextSize(1);
       tft->setTextColor(theme.cyan, theme.bg);
-      tft->setCursor(14, 180);
-      tft->print("http://192.168.4.1/settings");
+      tft->setCursor(6, 178);
+      tft->print(settingsUrl);
 
-      // Right Settings Card
-      int cardX = 138;
+      // Right Side Control Instructions Card
+      int cardX = 134;
       int cardY = 48;
-      tft->fillRoundRect(cardX, cardY, 174, 142, 8, theme.panel);
-      tft->drawRoundRect(cardX, cardY, 174, 142, 8, theme.border);
+      int cardW = 180;
+      int cardH = 142;
+      tft->fillRoundRect(cardX, cardY, cardW, cardH, 8, theme.panel);
+      tft->drawRoundRect(cardX, cardY, cardW, cardH, 8, theme.border);
+
+      tft->setTextSize(1);
+      tft->setTextColor(theme.amber, theme.panel);
+      tft->setCursor(cardX + 8, cardY + 10);
+      tft->print("TO CHANGE SETTINGS:");
+
+      tft->setTextColor(theme.textSec, theme.panel);
+      tft->setCursor(cardX + 8, cardY + 26);
+      tft->print("1. Connect to Wi-Fi:");
+
+      // Wi-Fi SSID Box
+      tft->fillRoundRect(cardX + 8, cardY + 38, cardW - 16, 18, 4, theme.panelAlt);
+      tft->setTextColor(theme.cyan, theme.panelAlt);
+      tft->setCursor(cardX + 12, cardY + 43);
+      tft->print(currentSSID);
+
+      tft->setTextColor(theme.textSec, theme.panel);
+      tft->setCursor(cardX + 8, cardY + 62);
+      tft->print("2. Scan QR / Open Link:");
+
+      tft->setTextColor(theme.green, theme.panel);
+      tft->setCursor(cardX + 8, cardY + 74);
+      tft->print("http://");
+      tft->print(currentIP);
+      tft->print("/settings");
+
+      tft->drawFastHLine(cardX + 8, cardY + 90, cardW - 16, theme.border);
+
+      tft->setTextColor(theme.textMut, theme.panel);
+      tft->setCursor(cardX + 8, cardY + 98);
+      tft->print("* Dark/Light Theme");
+      tft->setCursor(cardX + 8, cardY + 110);
+      tft->print("* Portrait/Landscape");
+      tft->setCursor(cardX + 8, cardY + 122);
+      tft->print("* HIL Pin Mapping");
+    } else {
+      // ── Portrait (240x320): Top Instruction, Center QR, Bottom Feature Card ──
+      // Top Instruction Banner Card
+      int topY = 48;
+      tft->fillRoundRect(6, topY, scrW - 12, 44, 6, theme.panel);
+      tft->drawRoundRect(6, topY, scrW - 12, 44, 6, theme.border);
+
+      tft->setTextSize(1);
+      tft->setTextColor(theme.textSec, theme.panel);
+      tft->setCursor(12, topY + 6);
+      tft->print("To change settings, Connect to Wi-Fi:");
+
+      tft->setTextColor(theme.amber, theme.panel);
+      tft->setCursor(12, topY + 18);
+      tft->printf("\"%s\"", currentSSID);
 
       tft->setTextColor(theme.textPri, theme.panel);
-      tft->setCursor(cardX + 8, cardY + 10);
-      tft->print("QUICK SETTINGS");
+      tft->setCursor(12, topY + 30);
+      tft->print("and scan QRCode to open Settings:");
 
-      // Theme toggle pill
-      tft->setTextColor(theme.textSec, theme.panel);
-      tft->setCursor(cardX + 8, cardY + 30);
-      tft->print("Theme:");
-      drawPillBadge(cardX + 60, cardY + 26, 96, 16, isDarkMode ? "🌙 DARK" : "☀️ LIGHT", theme.cyan, 0x0000);
-
-      // Orientation pill
-      tft->setTextColor(theme.textSec, theme.panel);
-      tft->setCursor(cardX + 8, cardY + 54);
-      tft->print("Layout:");
-      drawPillBadge(cardX + 60, cardY + 50, 96, 16, "🖥️ LANDSCAPE", theme.panelAlt, theme.textPri);
-
-      // Driver info
-      tft->setTextColor(theme.textSec, theme.panel);
-      tft->setCursor(cardX + 8, cardY + 78);
-      tft->print("Driver:");
-      tft->setTextColor(theme.green, theme.panel);
-      tft->setCursor(cardX + 60, cardY + 78);
-#ifdef USE_ST7789_DRIVER
-      tft->print("ST7789 240x320");
-#else
-      tft->print("ILI9341 240x320");
-#endif
-
-      // Gesture Help Hint
-      tft->drawFastHLine(cardX + 8, cardY + 98, 158, theme.border);
-      tft->setTextColor(theme.amber, theme.panel);
-      tft->setCursor(cardX + 8, cardY + 106);
-      tft->print("2x-click BOOT: Theme");
-      tft->setCursor(cardX + 8, cardY + 120);
-      tft->print("Hold BOOT (1s): Rotate");
-    } else {
-      // Portrait: Centered QR Code with Settings Card Below
+      // Center Dynamic QR Code
       int qrCx = scrW / 2;
-      int qrCy = 106;
-      drawQRCode(qrCx, qrCy, 3);
+      int qrCy = 148;
+      drawDynamicQRCode(settingsUrl, qrCx, qrCy, 3);
 
+      // Centered URL below QR
       tft->setTextSize(1);
       tft->setTextColor(theme.cyan, theme.bg);
-      tft->setCursor(18, 168);
-      tft->print("http://192.168.4.1/settings");
+      int urlLen = strlen(settingsUrl);
+      int urlX = max(6, (scrW - (urlLen * 6)) / 2);
+      tft->setCursor(urlX, 206);
+      tft->print(settingsUrl);
 
-      // Settings Card
-      int cardY = 184;
-      tft->fillRoundRect(6, cardY, scrW - 12, 102, 8, theme.panel);
-      tft->drawRoundRect(6, cardY, scrW - 12, 102, 8, theme.border);
+      // Bottom Web Settings Capabilities Card
+      int botY = 220;
+      tft->fillRoundRect(6, botY, scrW - 12, 68, 6, theme.panel);
+      tft->drawRoundRect(6, botY, scrW - 12, 68, 6, theme.border);
 
-      // Row 1: Theme Mode
+      tft->setTextSize(1);
+      tft->setTextColor(theme.cyan, theme.panel);
+      tft->setCursor(12, botY + 8);
+      tft->print("WEB SETTINGS FEATURES:");
+
+      tft->setTextColor(theme.textPri, theme.panel);
+      tft->setCursor(12, botY + 22);
+      tft->print("o Dark Mode / Light Mode Switch");
+
+      tft->setCursor(12, botY + 36);
+      tft->print("o Portrait / Landscape Layout");
+
+      tft->setCursor(12, botY + 50);
       tft->setTextColor(theme.textSec, theme.panel);
-      tft->setCursor(14, cardY + 10);
-      tft->print("Theme:");
-      drawPillBadge(80, cardY + 6, 84, 16, isDarkMode ? "🌙 DARK" : "☀️ LIGHT", theme.cyan, 0x0000);
-      tft->setTextColor(theme.textMut, theme.panel);
-      tft->setCursor(170, cardY + 10);
-      tft->print("[2x Click]");
-
-      // Row 2: Orientation
-      tft->setTextColor(theme.textSec, theme.panel);
-      tft->setCursor(14, cardY + 34);
-      tft->print("Layout:");
-      drawPillBadge(80, cardY + 30, 84, 16, "📱 PORTRAIT", theme.panelAlt, theme.textPri);
-      tft->setTextColor(theme.textMut, theme.panel);
-      tft->setCursor(170, cardY + 34);
-      tft->print("[Hold 1s]");
-
-      // Row 3: Driver
-      tft->setTextColor(theme.textSec, theme.panel);
-      tft->setCursor(14, cardY + 58);
-      tft->print("Driver:");
-      tft->setTextColor(theme.green, theme.panel);
-      tft->setCursor(80, cardY + 58);
-#ifdef USE_ST7789_DRIVER
-      tft->print("ST7789 (100% 2.8\" Glass)");
-#else
-      tft->print("ILI9341 (Legacy Mode)");
-#endif
-
-      // Gesture Instructions Bar
-      tft->drawFastHLine(14, cardY + 76, scrW - 28, theme.border);
-      tft->setTextColor(theme.amber, theme.panel);
-      tft->setCursor(14, cardY + 84);
-      tft->print("Single Click: Next Screen");
+      tft->print("o HIL Pin Egress & Gateway Stream");
     }
   }
 
@@ -1242,7 +1301,7 @@ public:
   void tick(bool isWifiConnected, bool isWsConnected, int rssi,
             float a[6], int d[5], float dac[2], int pwm[4], int dOut[3],
             const char* devId, const char* ip, const char* host, int port,
-            bool isAPMode) {
+            bool isAPMode, const char* ssid = "VirtualLab-WiFi") {
     if (isAPMode) {
       drawAPSetupScreen("VirtualLab-ESP32-Setup", "192.168.4.1");
       return;
@@ -1252,7 +1311,7 @@ public:
       apScreenRendered = false;
       tft->fillScreen(theme.bg);
       drawGlobalFrame();
-      renderPage(currentScreen, true);
+      renderPage(currentScreen, true, a, d, dac, pwm, dOut, devId, ip, host, port, ssid);
     }
 
     unsigned long now = millis();
@@ -1266,7 +1325,7 @@ public:
     updateHeader(isWifiConnected, isWsConnected, rssi, devId, now / 1000);
     updateFooter();
 
-    renderPage(currentScreen, initialRender, a, d, dac, pwm, dOut, devId, ip, host, port);
+    renderPage(currentScreen, initialRender, a, d, dac, pwm, dOut, devId, ip, host, port, ssid);
   }
 
   void renderPage(int screen, bool isInitial,
@@ -1274,7 +1333,8 @@ public:
                   float dac[2] = nullptr, int pwm[4] = nullptr,
                   int dOut[3] = nullptr,
                   const char* devId = "esp32", const char* ip = "0.0.0.0",
-                  const char* host = "localhost", int port = 443) {
+                  const char* host = "localhost", int port = 443,
+                  const char* ssid = "VirtualLab-WiFi") {
     float defaultA[6] = {0,0,0,0,0,0};
     int defaultD[5] = {0,0,0,0,0};
     float defaultDac[2] = {0,0};
@@ -1304,7 +1364,7 @@ public:
         drawPage4(isInitial, ip, host, port, millis() / 1000, ESP.getFreeHeap());
         break;
       case 5:
-        drawPage5(isInitial);
+        drawPage5(isInitial, ssid, ip);
         break;
     }
   }

@@ -1,11 +1,11 @@
 /*
  * ============================================================
  * VirtualLab-HIL — Standalone Deliverable ESP32 Node Firmware
- * With 2.8-inch ILI9341 SPI TFT LCD Mini OS (DisplayOS)
+ * With 2.8-inch SPI TFT LCD Mini OS (DisplayOS) & Web Settings
  * ============================================================
  * Hardware:
  *   - ESP32 WROOM-32 / ESP32 DevKit v1
- *   - 2.8" TFT Color LCD (240x320, ILI9341 SPI controller, non-touch)
+ *   - 2.8" TFT Color LCD (240x320, ST7789 or ILI9341 SPI controller, non-touch)
  *
  * Deliverable Device Pinout:
  *   [TFT LCD Display]
@@ -17,7 +17,7 @@
  *     MOSI / SDI -> GPIO 23 (Hardware VSPI MOSI)
  *     SCK / CLK  -> GPIO 18 (Hardware VSPI SCK)
  *     LED / BL   -> GPIO 21 (or 3.3V)
- *     MISO / SDO -> Not connected (write-only)
+ *     SDO / MISO -> Not connected (write-only)
  *
  *   [Analog Ingress (ADC1 Channels - 100% safe with Wi-Fi)]
  *     A0 (36 / VP), A1 (39 / VN), A2 (34), A3 (35), A4 (32), A5 (33)
@@ -30,15 +30,13 @@
  *     PWM0 (19), PWM1 (22) -> High-Speed Hardware PWM
  *     D2 (12), D3 (5)      -> Digital GPIO Outputs
  *
- * DisplayOS (Mini OS):
- *   - Auto-cycles between 5 interactive instrument pages:
- *       1. Overview Telemetry Dashboard (All 6 ADC channels, 5 Digitals, DACs, PWMs)
- *       2. Real-Time Mini Oscilloscope (DAC/ADC live waveform, Vpp, Vrms, Freq)
- *       3. Smart Pin Auto-Detection Map (Detects Active, VCC, GND, or Floating pins)
- *       4. Actuator Analog Dial Gauges & PWM Spectrum Meters
- *       5. System Diagnostics (IP, Gateway, Ping, Free Heap, Uptime)
- *   - Captive Portal on-screen Wi-Fi setup when unconfigured
- *   - Instant event toast notifications
+ * Web Settings & Mobile OS Features:
+ *   - Dynamic Scannable QR Code points to http://<current_ip>/settings
+ *   - Physical BOOT button performs instant, clean single-click screen switching
+ *   - Live ticking real-time clock (NTP synced)
+ *   - Color-coded connection status dot (● LIVE / ● SYNC / ● OFFLINE)
+ *   - Interactive Web Settings UI for Theme & Orientation toggling in real time
+ *   - Rock-solid DSP impedance analyzer for Pin Auto-Detection (Zero flapping)
  * ============================================================
  */
 
@@ -48,6 +46,7 @@
 #include <Preferences.h>
 #include <WebSocketsClient.h>
 #include <ArduinoJson.h>
+#include <time.h>
 
 // ─── TFT Display Configuration (2.8" SPI TFT) ────────────────
 #define ENABLE_TFT_DISPLAY 1
@@ -74,49 +73,38 @@ const int HW_BTN_NAV = 0; // GPIO 0 (Onboard BOOT button, or external tactile bu
 const int TFT_ORIENTATION = 0; // 0 = Portrait (240x320), 1 = Landscape (320x240)
 DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
 
-// Smartphone Gesture Engine for Single Push Button (GPIO 0)
-bool hwBtnIsDown = false;
-unsigned long hwBtnDownTime = 0;
-unsigned long hwBtnUpTime = 0;
-int hwClickCount = 0;
-const unsigned long HW_DOUBLE_CLICK_GAP_MS = 320;
-const unsigned long HW_LONG_PRESS_MS = 1000;
+// Thread-safe command pipeline from Web Server (Core 0) to DisplayOS (Core 1)
+struct DisplayCommand {
+  bool pendingTheme;
+  bool themeIsDark;
+  bool pendingOrientation;
+  int newOrientation;
+  bool pendingScreen;
+  int newScreen;
+} displayCmd = { false, true, false, 0, false, 0 };
+
+// Clean Single-Click Navigation Push Button Engine (GPIO 0)
+int hwBtnLastReading = HIGH;
+bool hwBtnIsPressed = false;
+unsigned long hwBtnDebounceTime = 0;
+const unsigned long HW_BTN_DEBOUNCE_MS = 40;
 
 void handleHardwareNavButton() {
   int reading = digitalRead(HW_BTN_NAV);
-  unsigned long now = millis();
 
-  if (reading == LOW && !hwBtnIsDown) {
-    hwBtnIsDown = true;
-    hwBtnDownTime = now;
-  } else if (reading == HIGH && hwBtnIsDown) {
-    hwBtnIsDown = false;
-    unsigned long duration = now - hwBtnDownTime;
-    if (duration >= HW_LONG_PRESS_MS) {
-      display.toggleOrientation();
-      hwClickCount = 0;
-    } else if (duration > 30) {
-      hwClickCount++;
-      hwBtnUpTime = now;
-    }
+  if (reading != hwBtnLastReading) {
+    hwBtnDebounceTime = millis();
+    hwBtnLastReading = reading;
   }
 
-  if (hwClickCount > 0 && !hwBtnIsDown && (now - hwBtnUpTime) > HW_DOUBLE_CLICK_GAP_MS) {
-    if (hwClickCount == 1) {
+  if ((millis() - hwBtnDebounceTime) > HW_BTN_DEBOUNCE_MS) {
+    if (reading == LOW && !hwBtnIsPressed) {
+      hwBtnIsPressed = true;
       display.nextScreen();
-      const char* screenNames[] = {
-        "Page 1/6: Overview",
-        "Page 2/6: Oscilloscope",
-        "Page 3/6: Pin Map",
-        "Page 4/6: Actuators",
-        "Page 5/6: Diagnostics",
-        "Page 6/6: Settings & QR"
-      };
-      display.notifyEvent(screenNames[display.getScreen()]);
-    } else if (hwClickCount >= 2) {
-      display.toggleTheme();
+      Serial.printf("[BUTTON] Switched to Screen %d/6\n", display.getScreen() + 1);
+    } else if (reading == HIGH && hwBtnIsPressed) {
+      hwBtnIsPressed = false;
     }
-    hwClickCount = 0;
   }
 }
 #endif
@@ -171,36 +159,72 @@ struct ActuatorOutputs {
   int d2, d3, d7;
 } latestOutputs;
 
-// ─── HTML Web Configuration Dashboard ────────────────────────
+// ─── Modern Smartphone-Friendly HTML Web Settings Dashboard ───
 const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
 <!DOCTYPE html>
 <html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VirtualLab-HIL ESP32 Settings</title>
+  <title>VirtualLab-HIL Node Settings</title>
   <style>
     * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-    body { background: #0b0f19; color: #e2e8f0; margin: 0; padding: 20px; display: flex; justify-content: center; }
-    .card { background: #131b2e; border: 1px solid #1e293b; border-radius: 12px; max-width: 480px; width: 100%; padding: 24px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
-    h1 { font-size: 18px; margin-top: 0; color: #f97316; display: flex; align-items: center; gap: 8px; }
+    body { background: #0b0f19; color: #e2e8f0; margin: 0; padding: 16px; display: flex; justify-content: center; }
+    .card { background: #131b2e; border: 1px solid #1e293b; border-radius: 14px; max-width: 500px; width: 100%; padding: 22px; box-shadow: 0 10px 30px rgba(0,0,0,0.6); }
+    h1 { font-size: 20px; margin: 0 0 4px 0; color: #f97316; display: flex; align-items: center; gap: 8px; }
     .sub { font-size: 12px; color: #94a3b8; margin-bottom: 20px; }
-    label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #94a3b8; margin-top: 12px; margin-bottom: 4px; }
-    input, select { width: 100%; background: #0b0f19; border: 1px solid #334155; color: #f8fafc; padding: 10px; border-radius: 6px; font-size: 13px; font-family: monospace; outline: none; }
-    input:focus { border-color: #f97316; }
-    .row { display: flex; gap: 10px; }
-    .btn { background: #f97316; color: #0b0f19; border: none; padding: 12px; border-radius: 6px; font-weight: bold; width: 100%; margin-top: 20px; cursor: pointer; font-size: 14px; transition: 0.2s; }
-    .btn:hover { background: #ea580c; }
+    .sec-title { font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.5px; color: #38bdf8; margin: 20px 0 10px 0; border-bottom: 1px solid #1e293b; padding-bottom: 6px; }
+    .btn-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+    .btn-screen-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+    .btn-ctrl { background: #1e293b; color: #f8fafc; border: 1px solid #334155; padding: 12px 10px; border-radius: 8px; font-size: 13px; font-weight: 600; cursor: pointer; transition: 0.15s; display: flex; align-items: center; justify-content: center; gap: 6px; }
+    .btn-ctrl:hover { background: #334155; border-color: #0284c7; }
+    .btn-ctrl:active { transform: scale(0.97); }
+    .btn-primary { background: #f97316; color: #0b0f19; border: none; padding: 12px; border-radius: 8px; font-weight: bold; width: 100%; margin-top: 18px; cursor: pointer; font-size: 14px; transition: 0.2s; }
+    .btn-primary:hover { background: #ea580c; }
     .btn-reset { background: #ef444420; color: #ef4444; border: 1px solid #ef444450; margin-top: 10px; }
     .btn-reset:hover { background: #ef444440; }
+    label { display: block; font-size: 11px; font-weight: 600; text-transform: uppercase; color: #94a3b8; margin-top: 12px; margin-bottom: 4px; }
+    input { width: 100%; background: #0b0f19; border: 1px solid #334155; color: #f8fafc; padding: 10px; border-radius: 6px; font-size: 13px; font-family: monospace; outline: none; }
+    input:focus { border-color: #38bdf8; }
+    .row { display: flex; gap: 10px; }
+    .toast { display: none; background: #10b981; color: #000; padding: 8px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; text-align: center; margin-bottom: 14px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 4px; font-size: 10px; font-weight: bold; background: #0284c720; color: #38bdf8; border: 1px solid #0284c740; }
   </style>
 </head>
 <body>
   <div class="card">
-    <h1><span>⚡</span> VirtualLab-HIL Node</h1>
-    <div class="sub">Hardware-in-the-Loop Web Configuration Portal <span class="badge">Deliverable OS v2.4</span></div>
+    <h1><span>⚡</span> VirtualLab Node</h1>
+    <div class="sub">Hardware-in-the-Loop Web Settings <span class="badge">Deliverable Mini OS</span></div>
+
+    <div id="toast" class="toast">Action updated on physical display!</div>
+
+    <!-- 1. LIVE DISPLAY MINI OS CONTROLS -->
+    <div class="sec-title">🖥️ 2.8" TFT Display Mini OS Controls</div>
     
+    <label>Theme Mode</label>
+    <div class="btn-grid">
+      <button class="btn-ctrl" onclick="setTheme('dark')">🌙 Dark Mode</button>
+      <button class="btn-ctrl" onclick="setTheme('light')">☀️ Light Mode</button>
+    </div>
+
+    <label>Screen Orientation</label>
+    <div class="btn-grid">
+      <button class="btn-ctrl" onclick="setOrient('portrait')">📱 Portrait</button>
+      <button class="btn-ctrl" onclick="setOrient('landscape')">🖥️ Landscape</button>
+    </div>
+
+    <label>Active Dashboard Switcher</label>
+    <div class="btn-screen-grid">
+      <button class="btn-ctrl" onclick="setScreen(0)">1. Ingress</button>
+      <button class="btn-ctrl" onclick="setScreen(1)">2. Scope</button>
+      <button class="btn-ctrl" onclick="setScreen(2)">3. Pin Map</button>
+      <button class="btn-ctrl" onclick="setScreen(3)">4. Actuator</button>
+      <button class="btn-ctrl" onclick="setScreen(4)">5. System</button>
+      <button class="btn-ctrl" onclick="setScreen(5)">6. QR Page</button>
+    </div>
+
+    <!-- 2. NETWORK & GATEWAY CONFIGURATION -->
+    <div class="sec-title">🌐 Wi-Fi & Gateway Settings</div>
     <form method="POST" action="/save">
       <label>Wi-Fi Network Name (SSID)</label>
       <input type="text" name="ssid" value="%SSID%" required>
@@ -210,7 +234,7 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
 
       <div class="row">
         <div style="flex: 2;">
-          <label>FastAPI Backend Host / IP</label>
+          <label>FastAPI Backend Host</label>
           <input type="text" name="host" value="%HOST%" required>
         </div>
         <div style="flex: 1;">
@@ -225,18 +249,39 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
       <label>Telemetry Stream Rate (ms)</label>
       <input type="number" name="interval" value="%INTERVAL%" min="10" max="500" required>
 
-      <button type="submit" class="btn">💾 Save Settings & Reboot</button>
+      <button type="submit" class="btn-primary">💾 Save Settings & Reboot</button>
     </form>
 
     <form method="POST" action="/reset" onsubmit="return confirm('Factory reset all saved settings?');">
-      <button type="submit" class="btn btn-reset">⚠️ Factory Reset</button>
+      <button type="submit" class="btn-primary btn-reset">⚠️ Factory Reset</button>
     </form>
   </div>
+
+  <script>
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.innerText = msg;
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 2200);
+    }
+    async function setTheme(mode) {
+      const res = await fetch('/api/theme?mode=' + mode);
+      if (res.ok) showToast('Theme set to ' + mode.toUpperCase() + ' on display!');
+    }
+    async function setOrient(mode) {
+      const res = await fetch('/api/orientation?mode=' + mode);
+      if (res.ok) showToast('Screen rotated to ' + mode.toUpperCase() + '!');
+    }
+    async function setScreen(id) {
+      const res = await fetch('/api/screen?id=' + id);
+      if (res.ok) showToast('Switched to Screen ' + (id + 1) + ' on display!');
+    }
+  </script>
 </body>
 </html>
 )rawliteral";
 
-// ─── Web Server Routes ───────────────────────────────────────
+// ─── Web Server Handlers ─────────────────────────────────────
 void handleRoot() {
   String html = FPSTR(HTML_CONFIG_PAGE);
   html.replace("%SSID%", cfg_ssid);
@@ -246,6 +291,73 @@ void handleRoot() {
   html.replace("%DEVICE_ID%", cfg_deviceId);
   html.replace("%INTERVAL%", String(cfg_interval));
   server.send(200, "text/html", html);
+}
+
+void handleApiTheme() {
+  String mode = server.arg("mode");
+  bool dark = (mode != "light");
+
+  prefs.begin("hil_cfg", false);
+  prefs.putBool("theme_dark", dark);
+  prefs.end();
+
+#if ENABLE_TFT_DISPLAY
+  if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
+    displayCmd.pendingTheme = true;
+    displayCmd.themeIsDark = dark;
+    xSemaphoreGive(dataMutex);
+  }
+#endif
+
+  server.send(200, "application/json", "{\"status\":\"ok\",\"theme\":\"" + mode + "\"}");
+}
+
+void handleApiOrientation() {
+  String mode = server.arg("mode");
+  int rot = (mode == "landscape") ? 1 : 0;
+
+  prefs.begin("hil_cfg", false);
+  prefs.putInt("rotation", rot);
+  prefs.end();
+
+#if ENABLE_TFT_DISPLAY
+  if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
+    displayCmd.pendingOrientation = true;
+    displayCmd.newOrientation = rot;
+    xSemaphoreGive(dataMutex);
+  }
+#endif
+
+  server.send(200, "application/json", "{\"status\":\"ok\",\"orientation\":\"" + mode + "\"}");
+}
+
+void handleApiScreen() {
+  int screenId = server.arg("id").toInt();
+
+#if ENABLE_TFT_DISPLAY
+  if (screenId >= 0 && screenId < 6) {
+    if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
+      displayCmd.pendingScreen = true;
+      displayCmd.newScreen = screenId;
+      xSemaphoreGive(dataMutex);
+    }
+  }
+#endif
+
+  server.send(200, "application/json", "{\"status\":\"ok\",\"screen\":" + String(screenId) + "}");
+}
+
+void handleApiStatus() {
+  String json = "{";
+  json += "\"device_id\":\"" + cfg_deviceId + "\",";
+  json += "\"ip\":\"" + (isAPMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString()) + "\",";
+  json += "\"ssid\":\"" + (isAPMode ? "VirtualLab-ESP32-Setup" : WiFi.SSID()) + "\",";
+  json += "\"rssi\":" + String(WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0) + ",";
+  json += "\"ws_connected\":" + String(webSocket.isConnected() ? "true" : "false") + ",";
+  json += "\"uptime_sec\":" + String(millis() / 1000) + ",";
+  json += "\"free_heap\":" + String(ESP.getFreeHeap());
+  json += "}";
+  server.send(200, "application/json", json);
 }
 
 void handleSave() {
@@ -284,18 +396,12 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
   switch (type) {
     case WStype_DISCONNECTED:
       Serial.println("[WS] Disconnected from Gateway.");
-#if ENABLE_TFT_DISPLAY
-      display.notifyEvent("Cloud Disconnected");
-#endif
       break;
     case WStype_ERROR:
       Serial.printf("[WS ERROR] SSL / Socket error: %s\n", (payload != NULL) ? (char*)payload : "Handshake Rejected");
       break;
     case WStype_CONNECTED:
       Serial.println("[WS] Connected to VirtualLab-HIL Gateway! Telemetry streaming active.");
-#if ENABLE_TFT_DISPLAY
-      display.notifyEvent("Cloud Stream Active <35ms");
-#endif
       break;
     case WStype_TEXT:
       {
@@ -332,9 +438,6 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 
             xSemaphoreGive(dataMutex);
           }
-#if ENABLE_TFT_DISPLAY
-          display.notifyEvent("Actuators Updated");
-#endif
         }
       }
       break;
@@ -353,7 +456,19 @@ void TaskNetwork(void * pvParameters) {
   cfg_serverPort = prefs.getInt("port", cfg_serverPort);
   cfg_deviceId   = prefs.getString("dev_id", cfg_deviceId);
   cfg_interval   = prefs.getInt("interval", cfg_interval);
+  bool savedDark = prefs.getBool("theme_dark", true);
+  int  savedRot  = prefs.getInt("rotation", 0);
   prefs.end();
+
+#if ENABLE_TFT_DISPLAY
+  if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
+    displayCmd.pendingTheme = true;
+    displayCmd.themeIsDark = savedDark;
+    displayCmd.pendingOrientation = true;
+    displayCmd.newOrientation = savedRot;
+    xSemaphoreGive(dataMutex);
+  }
+#endif
 
   // Try connecting to configured Wi-Fi for 8 seconds
   Serial.printf("\n[Network] Connecting to Wi-Fi SSID: %s ...\n", cfg_ssid.c_str());
@@ -369,10 +484,11 @@ void TaskNetwork(void * pvParameters) {
   if (WiFi.status() == WL_CONNECTED) {
     isAPMode = false;
     Serial.printf("\n[Wi-Fi] Connected! IP Address: %s\n", WiFi.localIP().toString().c_str());
-    Serial.printf("[Web UI] Settings Dashboard available at http://%s/\n", WiFi.localIP().toString().c_str());
+    Serial.printf("[Web UI] Settings Dashboard available at http://%s/settings\n", WiFi.localIP().toString().c_str());
 
-    configTime(0, 0, "pool.ntp.org", "time.google.com");
-    Serial.println("[Time] NTP time synchronization initialized.");
+    // Sync NTP time (19800 sec = GMT+5:30 IST)
+    configTime(19800, 0, "pool.ntp.org", "time.google.com");
+    Serial.println("[Time] NTP real-time synchronization initialized.");
   } else {
     // Launch Captive Portal AP Mode
     isAPMode = true;
@@ -380,11 +496,16 @@ void TaskNetwork(void * pvParameters) {
     WiFi.mode(WIFI_AP);
     WiFi.softAP("VirtualLab-ESP32-Setup");
     dnsServer.start(53, "*", WiFi.softAPIP());
-    Serial.printf("[AP] Connect to SSID 'VirtualLab-ESP32-Setup' -> Open http://%s/\n", WiFi.softAPIP().toString().c_str());
+    Serial.printf("[AP] Connect to SSID 'VirtualLab-ESP32-Setup' -> Open http://%s/settings\n", WiFi.softAPIP().toString().c_str());
   }
 
   // Web Server Routes
   server.on("/", handleRoot);
+  server.on("/settings", handleRoot);
+  server.on("/api/theme", handleApiTheme);
+  server.on("/api/orientation", handleApiOrientation);
+  server.on("/api/screen", handleApiScreen);
+  server.on("/api/status", handleApiStatus);
   server.on("/save", HTTP_POST, handleSave);
   server.on("/reset", HTTP_POST, handleReset);
   server.onNotFound(handleRoot); // Captive portal redirect
@@ -494,11 +615,28 @@ void TaskHardware(void * pvParameters) {
 
   for (;;) {
 #if ENABLE_TFT_DISPLAY
-    // Service screen navigation push button (Short press = Next Screen/HOLD, Long press = Auto-Cycle)
+    // 1. Process asynchronous Web Settings commands from Core 0
+    if (xSemaphoreTake(dataMutex, (TickType_t)2)) {
+      if (displayCmd.pendingTheme) {
+        displayCmd.pendingTheme = false;
+        display.setTheme(displayCmd.themeIsDark);
+      }
+      if (displayCmd.pendingOrientation) {
+        displayCmd.pendingOrientation = false;
+        display.setOrientation(displayCmd.newOrientation);
+      }
+      if (displayCmd.pendingScreen) {
+        displayCmd.pendingScreen = false;
+        display.setScreen(displayCmd.newScreen);
+      }
+      xSemaphoreGive(dataMutex);
+    }
+
+    // 2. Service single-click hardware navigation button
     handleHardwareNavButton();
 #endif
 
-    // 1. Read Analog ADC Inputs (12-bit: 0..4095 -> 0..3.3V)
+    // 3. Read Analog ADC Inputs (12-bit: 0..4095 -> 0..3.3V)
     float v0 = (analogRead(HW_ADC0) / 4095.0f) * 3.3f;
     float v1 = (analogRead(HW_ADC1) / 4095.0f) * 3.3f;
     float v2 = (analogRead(HW_ADC2) / 4095.0f) * 3.3f;
@@ -531,14 +669,13 @@ void TaskHardware(void * pvParameters) {
       latestInputs.d5 = d5;
       latestInputs.d6 = d6;
 
-      // 2. Actuate Hardware Outputs
-      // 8-bit DACs (0..3.3V -> 0..255)
+      // 4. Actuate Hardware Outputs
       int dacVal0 = constrain((int)((latestOutputs.dac0 / 3.3f) * 255.0f), 0, 255);
       int dacVal1 = constrain((int)((latestOutputs.dac1 / 3.3f) * 255.0f), 0, 255);
       dacWrite(HW_DAC0, dacVal0);
       dacWrite(HW_DAC1, dacVal1);
 
-      // Digital GPIO Outputs
+      // Digital Outputs
       digitalWrite(HW_D2, latestOutputs.d2 > 0 ? HIGH : LOW);
       digitalWrite(HW_D3, latestOutputs.d3 > 0 ? HIGH : LOW);
 
@@ -555,6 +692,8 @@ void TaskHardware(void * pvParameters) {
 #if ENABLE_TFT_DISPLAY
     // Real-time mini oscilloscope trace: prioritize active DAC0 or A0 input
     display.feedScopeSample(curDac0 > 0.05f ? curDac0 : v0);
+
+    // Feed raw voltages into rock-solid auto-detection DSP engine
     display.feedInputDiagnostics(v0, v1, v2, v3, v4, v5, d0, d1, d4, d5, d6);
 
     // Update DisplayOS screen at smooth 20 FPS (every 50 ms)
@@ -567,16 +706,20 @@ void TaskHardware(void * pvParameters) {
       int pwmArr[4] = { curPwm0, curPwm1, 0, 0 };
       int dOutArr[3] = { curD2, curD3, 0 };
 
+      const char* activeSSID = isAPMode ? "VirtualLab-ESP32-Setup" : cfg_ssid.c_str();
+      String activeIPStr = isAPMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
+
       display.tick(
         WiFi.status() == WL_CONNECTED,
         webSocket.isConnected(),
         WiFi.status() == WL_CONNECTED ? WiFi.RSSI() : 0,
         aArr, dArr, dacArr, pwmArr, dOutArr,
         cfg_deviceId.c_str(),
-        WiFi.localIP().toString().c_str(),
+        activeIPStr.c_str(),
         cfg_serverHost.c_str(),
         cfg_serverPort,
-        isAPMode
+        isAPMode,
+        activeSSID
       );
     }
 #endif
@@ -591,7 +734,7 @@ void setup() {
   dataMutex = xSemaphoreCreateMutex();
 
 #if ENABLE_TFT_DISPLAY
-  // Initialize 2.8" ILI9341 SPI DisplayOS in Portrait or Landscape
+  // Initialize 2.8" SPI DisplayOS in Portrait or Landscape
   display.begin(TFT_ORIENTATION);
 #endif
 
