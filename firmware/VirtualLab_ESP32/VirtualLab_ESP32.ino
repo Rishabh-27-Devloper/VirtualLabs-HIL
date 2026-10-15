@@ -47,6 +47,9 @@
 #include <WebSocketsClient.h>
 #include <ArduinoJson.h>
 #include <time.h>
+#if __has_include(<esp_arduino_version.h>)
+#include <esp_arduino_version.h>
+#endif
 
 // ─── TFT Display Configuration (2.8" SPI TFT) ────────────────
 #define ENABLE_TFT_DISPLAY 1
@@ -608,10 +611,15 @@ void TaskHardware(void * pvParameters) {
   pinMode(HW_D3, OUTPUT);
 
   // High-Speed Hardware PWM Setup (LEDC Channels: 5kHz, 8-bit resolution 0..255)
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+  ledcAttach(HW_PWM0, 5000, 8);
+  ledcAttach(HW_PWM1, 5000, 8);
+#else
   ledcSetup(0, 5000, 8);
   ledcAttachPin(HW_PWM0, 0);
   ledcSetup(1, 5000, 8);
   ledcAttachPin(HW_PWM1, 1);
+#endif
 
 #if ENABLE_TFT_DISPLAY
   pinMode(HW_BTN_NAV, INPUT_PULLUP);
@@ -688,11 +696,16 @@ void TaskHardware(void * pvParameters) {
       // Hardware PWM (LEDC): map duty cycle (0..100% or 0..255) to 8-bit register
       int p0 = latestOutputs.pwm0;
       int pwmDuty0 = (p0 <= 100 && p0 >= 0) ? (p0 * 255) / 100 : p0;
-      ledcWrite(0, constrain(pwmDuty0, 0, 255));
-
       int p1 = latestOutputs.pwm1;
       int pwmDuty1 = (p1 <= 100 && p1 >= 0) ? (p1 * 255) / 100 : p1;
+
+#if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
+      ledcWrite(HW_PWM0, constrain(pwmDuty0, 0, 255));
+      ledcWrite(HW_PWM1, constrain(pwmDuty1, 0, 255));
+#else
+      ledcWrite(0, constrain(pwmDuty0, 0, 255));
       ledcWrite(1, constrain(pwmDuty1, 0, 255));
+#endif
 
       curDac0 = latestOutputs.dac0;
       curDac1 = latestOutputs.dac1;
