@@ -1585,21 +1585,112 @@ export const ComponentInspector: React.FC = () => {
               </>
             )}
 
-            <div>
-              <label className="block text-[11px] font-semibold text-slate-400 mb-1">
-                Propagation Delay (s)
-              </label>
-              <input
-                type="number"
-                step="0.00001"
-                min="0"
-                max="0.01"
-                value={params.propagationDelay ?? 0.0001}
-                onChange={(e) => updateComponentParams(comp.id, { propagationDelay: parseFloat(e.target.value) || 0.0001 })}
-                className={`w-full px-3 py-1.5 rounded-lg border font-mono outline-none focus:border-green-500 ${
-                  isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
+            {/* Propagation Delay & Ring Oscillator Frequency Control */}
+            <div className="space-y-2 pt-2 border-t border-slate-750">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-slate-400">
+                <span>Propagation Delay (t_pd)</span>
+                <span className="font-mono text-emerald-400 font-bold">
+                  {(() => {
+                    const d = params.propagationDelay ?? 0.0001;
+                    if (d === 0) return '0 s (Instant)';
+                    if (d >= 1) return `${d.toFixed(2)} s`;
+                    if (d >= 0.001) return `${(d * 1000).toFixed(2)} ms`;
+                    return `${(d * 1e6).toFixed(1)} µs`;
+                  })()}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="number"
+                  step="any"
+                  min="0"
+                  value={params.propagationDelay ?? 0.0001}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    updateComponentParams(comp.id, {
+                      propagationDelay: isNaN(v) ? 0 : Math.max(0, v),
+                    });
+                  }}
+                  className={`w-full px-3 py-1.5 rounded-lg border font-mono outline-none focus:border-green-500 ${
+                    isDark ? 'bg-slate-900 border-slate-750 text-white' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                  placeholder="0.0001"
+                />
+                <span className="font-mono text-emerald-500 font-bold text-xs">sec</span>
+              </div>
+
+              {/* Quick Presets for controlling frequency */}
+              <div>
+                <span className="text-[10px] text-slate-500 block mb-1">Frequency / Delay Presets:</span>
+                <div className="grid grid-cols-4 gap-1 font-mono text-[10px]">
+                  {[
+                    { label: '10µs', val: 0.00001 },
+                    { label: '100µs', val: 0.0001 },
+                    { label: '1ms', val: 0.001 },
+                    { label: '5ms', val: 0.005 },
+                    { label: '10ms', val: 0.01 },
+                    { label: '50ms', val: 0.05 },
+                    { label: '100ms', val: 0.1 },
+                    { label: '500ms', val: 0.5 },
+                  ].map((preset) => (
+                    <button
+                      key={preset.label}
+                      onClick={() => updateComponentParams(comp.id, { propagationDelay: preset.val })}
+                      className={`py-1 rounded border transition text-center ${
+                        Math.abs((params.propagationDelay ?? 0.0001) - preset.val) < 1e-7
+                          ? 'bg-emerald-600 text-white border-emerald-500 font-bold shadow-sm'
+                          : isDark
+                          ? 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Theoretical Ring Oscillator Frequency Badge */}
+              <div className="p-2 rounded-lg bg-emerald-950/30 border border-emerald-500/30 text-[10px] font-mono text-emerald-300 space-y-0.5">
+                <div className="flex justify-between items-center">
+                  <span className="text-slate-400">3-NOT Ring Freq:</span>
+                  <span className="font-bold text-emerald-400">
+                    {(() => {
+                      const d = params.propagationDelay ?? 0.0001;
+                      if (d <= 0) return '∞ (Max)';
+                      const f = 1 / (6 * d);
+                      if (f >= 1000) return `${(f / 1000).toFixed(2)} kHz`;
+                      return `${f.toFixed(1)} Hz`;
+                    })()}
+                  </span>
+                </div>
+                <div className="text-[9px] text-slate-500 flex justify-between">
+                  <span>Formula: f ≈ 1 / (2 × N × t_pd)</span>
+                  <span>(N = inverters)</span>
+                </div>
+              </div>
+
+              {/* Apply to all logic gates button */}
+              <button
+                onClick={() => {
+                  const currentDelay = params.propagationDelay ?? 0.0001;
+                  const allComps = useCircuitStore.getState().components;
+                  Object.values(allComps).forEach((c) => {
+                    if (c.kind.startsWith('gate_')) {
+                      updateComponentParams(c.id, { propagationDelay: currentDelay });
+                    }
+                  });
+                }}
+                className={`w-full py-1.5 px-2 rounded-lg border text-[11px] font-semibold transition flex items-center justify-center gap-1.5 ${
+                  isDark
+                    ? 'bg-slate-800 hover:bg-slate-750 border-slate-700 text-slate-200'
+                    : 'bg-slate-100 hover:bg-slate-200 border-slate-300 text-slate-750'
                 }`}
-              />
+                title="Synchronize this propagation delay to all logic gates in the circuit"
+              >
+                <span>⚡ Sync Delay to All Gates</span>
+              </button>
             </div>
           </div>
         )}

@@ -8,7 +8,7 @@ import {
 import {
   propagateDigitalNetwork, voltageToLogic, logicToVoltage,
   isDigitalComponent, resetDigitalState,
-  clearDelayQueue, processDelayQueue,
+  clearDelayQueue, processDelayQueue, getDigitalOutputPins,
 } from './digitalSolver';
 import type {
   Netlist, SimulationConfig, SimulationState,
@@ -46,6 +46,7 @@ export class SimulationDispatcher {
   private prevDt = 1 / 60 / 16;
 
   private wireMap: Map<string, string> = new Map();
+  private digitalOutputNets: Set<string> = new Set();
   private netLogic: Record<string, LogicLevel> = {};
   private prevClkLevels: Record<string, LogicLevel> = {};
   private inductorCurrents: Record<string, number> = {};
@@ -595,6 +596,7 @@ export class SimulationDispatcher {
   }
 
   private _evaluateStaticLogic() {
+    clearDelayQueue();
     const config = this.config;
     // 1. Digital inputs & clock default state
     for (const comp of Object.values(this.netlist.components)) {
@@ -691,9 +693,26 @@ export class SimulationDispatcher {
       }
     }
 
-    // 2. Pre-MNA Digital Network Propagation so gates have current logic states stamped into matrix
+    // 2. Dynamic Digital Simulation (Delayed event dispatching + propagation)
     const digitalCount = Object.values(this.netlist.components).filter(c => isDigitalComponent(c.kind)).length;
     if (digitalCount > 0) {
+      // A. Process events from delay queue whose fireTime <= t
+      const readyEvents = processDelayQueue(t);
+      for (const [compId, pinMap] of Object.entries(readyEvents)) {
+        const comp = this.netlist.components[compId];
+        if (!comp) continue;
+        if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
+        if (!comp.simState.logicState) comp.simState.logicState = {};
+        for (const [pinId, val] of Object.entries(pinMap)) {
+          comp.simState.logicState[pinId] = val;
+          const netId = this.wireMap.get(`${compId}:${pinId}`);
+          if (netId) {
+            this.netLogic[netId] = val;
+          }
+        }
+      }
+
+      // B. Evaluate digital network with current time t for propagation delay scheduling
       for (let pass = 0; pass < 3; pass++) {
         this.netLogic = propagateDigitalNetwork(
           this.netlist.components,
@@ -701,29 +720,38 @@ export class SimulationDispatcher {
           this.netLogic,
           config,
           false,
+          t,
         );
       }
 
-      // Sync comp.simState.logicState immediately so MNA stamps have the fresh logic levels
+      // C. Sync comp.simState.logicState for all digital components so MNA stamps have fresh levels
       for (const comp of Object.values(this.netlist.components)) {
         if (isDigitalComponent(comp.kind)) {
           if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
-          const compLogic: Record<string, LogicLevel> = {};
+          if (!comp.simState.logicState) comp.simState.logicState = {};
           const meta = COMPONENT_REGISTRY[comp.kind];
           if (meta) {
+            const outPins = new Set(getDigitalOutputPins(comp.kind));
             for (const pin of meta.pins) {
               const netId = this.wireMap.get(`${comp.id}:${pin.id}`);
-              if (netId) {
-                compLogic[pin.id] = this.netLogic[netId] ?? 0;
+              if (outPins.has(pin.id)) {
+                // Output pin: drives the net with its active logic state
+                if (comp.simState.logicState[pin.id] !== undefined && netId) {
+                  this.netLogic[netId] = comp.simState.logicState[pin.id];
+                }
               } else {
-                const pinDef = comp.params.pinDefaults?.[pin.id];
-                if (pinDef !== undefined) {
-                  compLogic[pin.id] = pinDef as LogicLevel;
+                // Input pin: reads from the connected net
+                if (netId) {
+                  comp.simState.logicState[pin.id] = this.netLogic[netId] ?? 0;
+                } else {
+                  const pinDef = comp.params.pinDefaults?.[pin.id];
+                  if (pinDef !== undefined) {
+                    comp.simState.logicState[pin.id] = pinDef as LogicLevel;
+                  }
                 }
               }
             }
           }
-          comp.simState.logicState = compLogic;
         }
       }
     }
@@ -768,17 +796,17 @@ export class SimulationDispatcher {
     // 4. Feed analog voltages back into digital netLogic if net is not already driven by digital output
     if (digitalCount > 0) {
       for (const [netId] of Object.entries(this.netlist.netNodes)) {
-        const idx = nodeIndex[netId];
-        if (idx !== undefined && idx > 0) {
-          const v = x[idx - 1] ?? 0;
-          if (this.netLogic[netId] === undefined) {
+        if (!this.digitalOutputNets.has(netId)) {
+          const idx = nodeIndex[netId];
+          if (idx !== undefined && idx > 0) {
+            const v = x[idx - 1] ?? 0;
             this.netLogic[netId] = voltageToLogic(v, config);
           }
         }
       }
     }
 
-    const shouldRecordProbes = Boolean(this.config.recordProbes && this.state.status === 'running');
+    const shouldRecordProbes = Boolean((this.config.recordProbes || this.hasScopeComponents) && this.state.status === 'running');
     if (shouldRecordProbes) {
       this._sampleProbes(x, nodeIndex, t);
     }
@@ -1225,9 +1253,25 @@ export class SimulationDispatcher {
 
   private _buildWireMap() {
     this.wireMap.clear();
+    this.digitalOutputNets.clear();
     for (const wire of this.netlist.wires) {
       this.wireMap.set(`${wire.sourceComponentId}:${wire.sourcePinId}`, wire.netNodeId);
       this.wireMap.set(`${wire.targetComponentId}:${wire.targetPinId}`, wire.netNodeId);
+    }
+    for (const comp of Object.values(this.netlist.components)) {
+      if (isDigitalComponent(comp.kind)) {
+        for (const pinId of getDigitalOutputPins(comp.kind)) {
+          const netId = this.wireMap.get(`${comp.id}:${pinId}`);
+          if (netId) {
+            this.digitalOutputNets.add(netId);
+          }
+        }
+      } else if (comp.kind === 'hil_ingress') {
+        const netId = this.wireMap.get(`${comp.id}:out`);
+        if (netId) {
+          this.digitalOutputNets.add(netId);
+        }
+      }
     }
   }
 

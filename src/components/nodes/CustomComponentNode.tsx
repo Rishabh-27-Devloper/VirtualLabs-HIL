@@ -748,12 +748,23 @@ export const CustomComponentNode: React.FC<NodeProps> = memo(({ id, data, select
           </svg>
         )}
         {kind === 'gate_not' && (
-          <svg className={`w-16 h-10 stroke-2 fill-none ${isDark ? 'stroke-purple-400 fill-purple-950/20' : 'stroke-purple-700 fill-purple-50'}`} viewBox="0 0 80 40">
-            <line x1="0" y1="20" x2="25" y2="20" />
-            <polygon points="25,8 25,32 50,20" />
-            <circle cx="54" cy="20" r="4" />
-            <line x1="58" y1="20" x2="80" y2="20" />
-          </svg>
+          <div className="flex flex-col items-center">
+            <svg className={`w-16 h-10 stroke-2 fill-none ${isDark ? 'stroke-purple-400 fill-purple-950/20' : 'stroke-purple-700 fill-purple-50'}`} viewBox="0 0 80 40">
+              <line x1="0" y1="20" x2="25" y2="20" />
+              <polygon points="25,8 25,32 50,20" />
+              <circle cx="54" cy="20" r="4" />
+              <line x1="58" y1="20" x2="80" y2="20" />
+            </svg>
+            {params.propagationDelay !== undefined && params.propagationDelay > 0 && (
+              <span className="text-[8px] font-mono font-semibold text-purple-400/90 -mt-1 select-none">
+                {params.propagationDelay >= 1
+                  ? `${params.propagationDelay}s`
+                  : params.propagationDelay >= 0.001
+                  ? `${params.propagationDelay * 1000}ms`
+                  : `${(params.propagationDelay * 1e6).toFixed(0)}µs`}
+              </span>
+            )}
+          </div>
         )}
         {kind === 'gate_nand' && (
           <svg className={`w-16 h-10 stroke-2 fill-none ${isDark ? 'stroke-rose-400 fill-rose-950/20' : 'stroke-rose-700 fill-rose-50'}`} viewBox="0 0 80 40">

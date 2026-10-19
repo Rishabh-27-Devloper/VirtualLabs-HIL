@@ -59,11 +59,58 @@ export function clearDelayQueue() {
   delayQueue = [];
 }
 
+export function cancelDelayedOutput(compId: string, pinId: string) {
+  delayQueue = delayQueue.filter(
+    (evt) => !(evt.targetCompId === compId && evt.pinId === pinId)
+  );
+}
+
+export function getScheduledDelayedOutput(compId: string, pinId: string): DelayedEvent | undefined {
+  return delayQueue.find((evt) => evt.targetCompId === compId && evt.pinId === pinId);
+}
+
+export function scheduleDelayedOutput(
+  compId: string,
+  pinId: string,
+  value: LogicLevel,
+  currentTime: number,
+  delaySeconds: number,
+) {
+  if (delaySeconds <= 0) return; // no delay, applied immediately
+
+  const existingIdx = delayQueue.findIndex(
+    (evt) => evt.targetCompId === compId && evt.pinId === pinId
+  );
+
+  if (existingIdx >= 0) {
+    const existing = delayQueue[existingIdx];
+    // If an event targeting the exact same value is already queued, preserve original fireTime!
+    if (existing.value === value) {
+      return;
+    }
+    // Target changed before the delay expired (inertial delay model): reschedule for new value
+    delayQueue[existingIdx] = {
+      targetCompId: compId,
+      pinId,
+      value,
+      fireTime: currentTime + delaySeconds,
+    };
+  } else {
+    delayQueue.push({
+      targetCompId: compId,
+      pinId,
+      value,
+      fireTime: currentTime + delaySeconds,
+    });
+  }
+}
+
 export function processDelayQueue(currentTime: number): Record<string, Record<string, LogicLevel>> {
   const ready: Record<string, Record<string, LogicLevel>> = {};
   const remaining: DelayedEvent[] = [];
+  const threshold = currentTime + 1e-9; // Robust against floating point accumulation
   for (const evt of delayQueue) {
-    if (evt.fireTime <= currentTime) {
+    if (evt.fireTime <= threshold) {
       if (!ready[evt.targetCompId]) ready[evt.targetCompId] = {};
       ready[evt.targetCompId][evt.pinId] = evt.value;
     } else {
@@ -72,13 +119,6 @@ export function processDelayQueue(currentTime: number): Record<string, Record<st
   }
   delayQueue = remaining;
   return ready;
-}
-
-export function scheduleDelayedOutput(
-  compId: string, pinId: string, value: LogicLevel, currentTime: number, delaySeconds: number
-) {
-  if (delaySeconds <= 0) return; // no delay, applied immediately
-  delayQueue.push({ targetCompId: compId, pinId, value, fireTime: currentTime + delaySeconds });
 }
 
 // ─── Flip-Flop & Latch State Storage ─────────────────────────
@@ -628,17 +668,35 @@ export interface DigitalNetworkState {
  * Multiple passes may be needed for combinational loops; call this N times
  * until stable or max iterations reached.
  */
+export function getComponentPropagationDelay(comp: ComponentInstance): number {
+  if (comp.params.propagationDelay !== undefined && comp.params.propagationDelay !== null) {
+    return Math.max(0, comp.params.propagationDelay);
+  }
+  if (comp.kind.startsWith('gate_')) {
+    return 0.0001; // default 0.1ms (100 µs)
+  }
+  return 0;
+}
+
+/**
+ * One-pass propagation of logic levels through the digital component graph.
+ * If currentTime is provided, evaluates dynamic delay and schedules events.
+ * If currentTime is undefined, evaluates statically for DC initial condition.
+ */
 export function propagateDigitalNetwork(
   components: Record<string, ComponentInstance>,
   wireMap: Map<string, string>,       // 'compId:pinId' -> netId
   netLogic: Record<string, LogicLevel>, // netId -> current logic level
   config: SimulationConfig,
   risingEdge = false,
+  currentTime?: number,               // simulation time in seconds (if undefined, static evaluation)
 ): Record<string, LogicLevel> {
   const updated = { ...netLogic };
+  const isDynamic = currentTime !== undefined;
 
   for (const comp of Object.values(components)) {
     if (!isDigitalComponent(comp.kind)) continue;
+    if (comp.kind === 'clock_source' || comp.kind === 'digital_input') continue;
 
     // Gather input logic levels from net nodes
     const inputs: Record<string, LogicLevel> = {};
@@ -649,12 +707,32 @@ export function propagateDigitalNetwork(
 
     // Solve output
     const outputs = solveDigitalComponent(comp, inputs, config, risingEdge);
+    const delay = isDynamic ? getComponentPropagationDelay(comp) : 0;
 
-    // Write back to net nodes
-    for (const [pin, level] of Object.entries(outputs)) {
+    for (const [pin, targetVal] of Object.entries(outputs)) {
       const netId = wireMap.get(`${comp.id}:${pin}`);
-      if (netId !== undefined) {
-        updated[netId] = level;
+
+      if (delay > 0 && isDynamic) {
+        // Dynamic simulation with propagation delay:
+        // Current output is what this component is actively driving
+        const currentVal = comp.simState?.logicState?.[pin] ?? (netId !== undefined ? (updated[netId] ?? 0) : 0);
+        if (targetVal === currentVal) {
+          // Output target matches current output: cancel any pending transition to opposite value
+          cancelDelayedOutput(comp.id, pin);
+        } else {
+          // Output target differs from current output: schedule transition if not already in flight
+          scheduleDelayedOutput(comp.id, pin, targetVal, currentTime!, delay);
+        }
+        // Delayed outputs do not immediately modify updated[netId];
+        // they take effect when fireTime is reached in processDelayQueue().
+      } else {
+        // Zero delay or static evaluation: immediate update
+        if (netId !== undefined) {
+          updated[netId] = targetVal;
+        }
+        if (!comp.simState) comp.simState = { nodeVoltages: {}, branchCurrents: {}, logicState: {} };
+        if (!comp.simState.logicState) comp.simState.logicState = {};
+        comp.simState.logicState[pin] = targetVal;
       }
     }
   }
@@ -674,7 +752,7 @@ export function isDigitalComponent(kind: string): boolean {
   ].includes(kind);
 }
 
-function getDigitalInputPins(kind: string): string[] {
+export function getDigitalInputPins(kind: string): string[] {
   switch (kind) {
     case 'gate_not': return ['A'];
     case 'gate_and': case 'gate_or': case 'gate_nand':
@@ -706,5 +784,56 @@ function getDigitalInputPins(kind: string): string[] {
     case 'digital_input':
       return [];
     default: return [];
+  }
+}
+
+export function getDigitalOutputPins(kind: string): string[] {
+  switch (kind) {
+    case 'gate_not':
+    case 'gate_and':
+    case 'gate_or':
+    case 'gate_nand':
+    case 'gate_nor':
+    case 'gate_xor':
+    case 'gate_xnor':
+      return ['out'];
+    case 'latch_sr':
+    case 'latch_d':
+    case 'latch_jk':
+    case 'ff_d':
+    case 'ff_t':
+    case 'ff_jk':
+    case 'ff_sr':
+      return ['Q', 'Qbar'];
+    case 'counter_4bit':
+      return ['Q0', 'Q1', 'Q2', 'Q3', 'TC'];
+    case 'decoder_2to4':
+      return ['Y0', 'Y1', 'Y2', 'Y3'];
+    case 'decoder_3to8':
+      return ['Y0', 'Y1', 'Y2', 'Y3', 'Y4', 'Y5', 'Y6', 'Y7'];
+    case 'decoder_bcd_to_7seg':
+      return ['a', 'b', 'c', 'd', 'e', 'f', 'g'];
+    case 'mux_2to1':
+    case 'mux_4to1':
+    case 'mux_8to1':
+      return ['Y', 'Ybar'];
+    case 'demux_1to2':
+      return ['Y0', 'Y1'];
+    case 'demux_1to4':
+      return ['Y0', 'Y1', 'Y2', 'Y3'];
+    case 'encoder_4to2':
+      return ['Y0', 'Y1', 'V'];
+    case 'encoder_8to3':
+      return ['Y0', 'Y1', 'Y2', 'V'];
+    case 'clock_source':
+    case 'digital_input':
+      return ['out'];
+    case 'dac':
+      return ['out'];
+    case 'adc':
+      return ['d0', 'd1', 'd2', 'd3', 'd4', 'd5', 'd6', 'd7', 'd8', 'd9', 'd10', 'd11', 'd12', 'd13', 'd14', 'd15'];
+    case 'digital_output':
+    default:
+      return [];
   }
 }

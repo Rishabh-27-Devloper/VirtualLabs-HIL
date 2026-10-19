@@ -344,7 +344,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'AND Gate',
     category: 'digital',
     description: '2-Input Logic AND gate (Out = A · B).',
-    defaultParams: {},
+    defaultParams: { propagationDelay: 0.0001 },
     pins: [
       { id: 'A', label: 'A', kind: 'digital_in', x: 0, y: 0.3 },
       { id: 'B', label: 'B', kind: 'digital_in', x: 0, y: 0.7 },
@@ -358,7 +358,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'OR Gate',
     category: 'digital',
     description: '2-Input Logic OR gate (Out = A + B).',
-    defaultParams: {},
+    defaultParams: { propagationDelay: 0.0001 },
     pins: [
       { id: 'A', label: 'A', kind: 'digital_in', x: 0, y: 0.3 },
       { id: 'B', label: 'B', kind: 'digital_in', x: 0, y: 0.7 },
@@ -372,7 +372,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'NOT Gate (Inverter)',
     category: 'digital',
     description: 'Logic inverter gate (Out = ¬A).',
-    defaultParams: {},
+    defaultParams: { propagationDelay: 0.0001 },
     pins: [
       { id: 'A', label: 'A', kind: 'digital_in', x: 0, y: 0.5 },
       { id: 'out', label: 'Y', kind: 'digital_out', x: 1, y: 0.5 },
@@ -385,7 +385,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'NAND Gate',
     category: 'digital',
     description: '2-Input Logic NAND gate.',
-    defaultParams: {},
+    defaultParams: { propagationDelay: 0.0001 },
     pins: [
       { id: 'A', label: 'A', kind: 'digital_in', x: 0, y: 0.3 },
       { id: 'B', label: 'B', kind: 'digital_in', x: 0, y: 0.7 },
@@ -399,7 +399,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'NOR Gate',
     category: 'digital',
     description: '2-Input Logic NOR gate.',
-    defaultParams: {},
+    defaultParams: { propagationDelay: 0.0001 },
     pins: [
       { id: 'A', label: 'A', kind: 'digital_in', x: 0, y: 0.3 },
       { id: 'B', label: 'B', kind: 'digital_in', x: 0, y: 0.7 },
@@ -413,7 +413,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'XOR Gate',
     category: 'digital',
     description: '2-Input Exclusive OR gate.',
-    defaultParams: {},
+    defaultParams: { propagationDelay: 0.0001 },
     pins: [
       { id: 'A', label: 'A', kind: 'digital_in', x: 0, y: 0.3 },
       { id: 'B', label: 'B', kind: 'digital_in', x: 0, y: 0.7 },
@@ -427,7 +427,7 @@ export const COMPONENT_REGISTRY: Record<ComponentKind, ComponentMetadata> = {
     name: 'XNOR Gate',
     category: 'digital',
     description: '2-Input Exclusive NOR gate.',
-    defaultParams: {},
+    defaultParams: { propagationDelay: 0.0001 },
     pins: [
       { id: 'A', label: 'A', kind: 'digital_in', x: 0, y: 0.3 },
       { id: 'B', label: 'B', kind: 'digital_in', x: 0, y: 0.7 },
