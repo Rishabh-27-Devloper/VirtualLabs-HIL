@@ -62,7 +62,7 @@ const int TFT_D5   = 19;
 const int TFT_D6   = 21;
 const int TFT_D7   = 22;
 const int HW_BTN_NAV = 0; // Backup GPIO 0 BOOT button
-const int TFT_ORIENTATION = 0; // 0 = Portrait (240x320), 1 = Landscape (320x240)
+const int TFT_ORIENTATION = 1; // 0 = Portrait (240x320), 1 = Landscape (320x240)
 
 DisplayOS display(
   TFT_CS, TFT_RS, TFT_WR, TFT_RST,
@@ -82,7 +82,7 @@ struct DisplayCommand {
   bool pendingInvert;
   bool invertColors;
   bool pendingCalibrate;
-} displayCmd = { false, true, false, 0, false, 0, false, false, false };
+} displayCmd = { false, true, false, 1, false, 0, false, true, false };
 
 // Clean Single-Click Navigation Push Button Engine (GPIO 0 backup)
 int hwBtnLastReading = HIGH;
@@ -101,8 +101,12 @@ void handleHardwareNavButton() {
   if ((millis() - hwBtnDebounceTime) > HW_BTN_DEBOUNCE_MS) {
     if (reading == LOW && !hwBtnIsPressed) {
       hwBtnIsPressed = true;
-      display.nextScreen();
-      Serial.printf("[BUTTON] Switched to Screen %d/4\n", display.getScreen() + 1);
+      if (display.isCalibratingActive()) {
+        display.cancelCalibration();
+      } else {
+        display.nextScreen();
+        Serial.printf("[BUTTON] Switched to Screen %d/4\n", display.getScreen() + 1);
+      }
     } else if (reading == HIGH && hwBtnIsPressed) {
       hwBtnIsPressed = false;
     }
@@ -494,30 +498,18 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
 
 // ─── Task 1: Wi-Fi, Web Portal & WebSockets Streamer (Core 0) ──
 void TaskNetwork(void * pvParameters) {
-  // Load configuration from Flash NVS
-  prefs.begin("hil_cfg", true);
-  cfg_ssid       = prefs.getString("ssid", cfg_ssid);
-  cfg_password   = prefs.getString("pass", cfg_password);
-  cfg_serverHost = prefs.getString("host", cfg_serverHost);
-  cfg_serverPort = prefs.getInt("port", cfg_serverPort);
-  cfg_deviceId   = prefs.getString("dev_id", cfg_deviceId);
-  cfg_interval   = prefs.getInt("interval", cfg_interval);
-  bool savedDark = prefs.getBool("theme_dark", true);
-  int  savedRot  = prefs.getInt("rotation", 0);
-  bool savedInvert = prefs.getBool("invert", false);
-  prefs.end();
-
-#if ENABLE_TFT_DISPLAY
+  // Load network configuration from Flash NVS (display & touch prefs loaded in setup)
   if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
-    displayCmd.pendingTheme = true;
-    displayCmd.themeIsDark = savedDark;
-    displayCmd.pendingOrientation = true;
-    displayCmd.newOrientation = savedRot;
-    displayCmd.pendingInvert = true;
-    displayCmd.invertColors = savedInvert;
+    prefs.begin("hil_cfg", true);
+    cfg_ssid       = prefs.getString("ssid", cfg_ssid);
+    cfg_password   = prefs.getString("pass", cfg_password);
+    cfg_serverHost = prefs.getString("host", cfg_serverHost);
+    cfg_serverPort = prefs.getInt("port", cfg_serverPort);
+    cfg_deviceId   = prefs.getString("dev_id", cfg_deviceId);
+    cfg_interval   = prefs.getInt("interval", cfg_interval);
+    prefs.end();
     xSemaphoreGive(dataMutex);
   }
-#endif
 
   // Try connecting to configured Wi-Fi for 8 seconds
   Serial.printf("\n[Network] Connecting to Wi-Fi SSID: %s ...\n", cfg_ssid.c_str());
@@ -855,27 +847,42 @@ void setup() {
   dataMutex = xSemaphoreCreateMutex();
 
 #if ENABLE_TFT_DISPLAY
-  // Load persisted touch calibration from Flash NVS before tasks start
-  prefs.begin("hil_cfg", true);
-  if (prefs.getBool("ts_cal_ok", false)) {
+  // Ensure clean v2.4 migration & load persisted touch/theme prefs before tasks start
+  prefs.begin("hil_cfg", false);
+  if (!prefs.getBool("v24_init3", false)) {
+    prefs.putBool("v24_init3", true);
+    prefs.putInt("rotation", TFT_ORIENTATION);
+    prefs.putBool("invert", true);
+    prefs.putBool("ts_cal_ok", false);
+  }
+  bool bootDark   = prefs.getBool("theme_dark", true);
+  int  bootRot    = prefs.getInt("rotation", TFT_ORIENTATION);
+  bool bootInvert = prefs.getBool("invert", true);
+  bool hasCalib   = prefs.getBool("ts_cal_ok", false);
+  if (hasCalib) {
     TouchCalibration cal;
-    cal.minA   = prefs.getInt("ts_minA", 350);
-    cal.maxA   = prefs.getInt("ts_maxA", 3750);
-    cal.minB   = prefs.getInt("ts_minB", 350);
-    cal.maxB   = prefs.getInt("ts_maxB", 3750);
+    cal.minA   = prefs.getInt("ts_minA", 500);
+    cal.maxA   = prefs.getInt("ts_maxA", 3550);
+    cal.minB   = prefs.getInt("ts_minB", 500);
+    cal.maxB   = prefs.getInt("ts_maxB", 3550);
     cal.swapXY = prefs.getBool("ts_swap", false);
-    cal.invX   = prefs.getBool("ts_invX", false);
-    cal.invY   = prefs.getBool("ts_invY", true);
+    cal.invX   = prefs.getBool("ts_invX", true);
+    cal.invY   = prefs.getBool("ts_invY", false);
     display.getTouch()->setCalibration(cal);
   }
   prefs.end();
 
   // Initialize 2.4" Parallel Touch DisplayOS
-  display.begin(TFT_ORIENTATION);
+  display.applyTheme(bootDark);
+  display.begin(bootRot);
+  display.setDisplayInversion(bootInvert);
 
-  // Auto-detect which D0..D7 pins pair with RS (32) and WR (33) for Touch
+  // Auto-detect which D0..D7 pins pair with RS (32) and CS (33) for Touch
   const int busDataPins[8] = { TFT_D0, TFT_D1, TFT_D2, TFT_D3, TFT_D4, TFT_D5, TFT_D6, TFT_D7 };
-  display.getTouch()->autoDetectTouchPins(busDataPins);
+  if (display.getTouch()->autoDetectTouchPins(busDataPins) && !hasCalib) {
+    // First-time boot calibration (3 quick taps, persisted to NVS Flash)
+    display.startTouchCalibration();
+  }
 #endif
 
   // Create Core 0 Task (Network, Web Server & WebSocket TLS Client)

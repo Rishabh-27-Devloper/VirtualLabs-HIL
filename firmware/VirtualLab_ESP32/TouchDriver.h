@@ -29,10 +29,15 @@ struct TouchCalibration {
 struct TouchEvent {
   bool isPressed;
   bool justPressed;
+  bool justTapped; // True on finger release ONLY if not consumed by a swipe
   int x;
   int y;
+  int tapX;        // Touch-down X (stable coordinate for button/tab hit testing)
+  int tapY;        // Touch-down Y
+  int rawA;
+  int rawB;
   int z;
-  int swipeDir; // -1 = swipe left (next page), +1 = swipe right (prev page), 0 = none
+  int swipeDir;    // -1 = swipe left, +1 = swipe right, 0 = none
 };
 
 class TouchDriver {
@@ -51,6 +56,8 @@ private:
   unsigned long _lastTapMs;
   int _dragStartX;
   int _dragStartY;
+  int _dragStartRawA;
+  int _dragStartRawB;
   int _lastValidX;
   int _lastValidY;
   bool _swipeConsumed;
@@ -95,11 +102,14 @@ public:
   TouchDriver(ParallelTFT* tft, int guardPin, int xpPin, int xmPin, int ypPin, int ymPin)
     : _tft(tft), _guardPin(guardPin), _xpPin(xpPin), _xmPin(xmPin), _ypPin(ypPin), _ymPin(ymPin) {
     _touchEnabled = true;
-    _cal = { 350, 3750, 350, 3750, false, false, true };
+    // Tuned bounds & polarity for 2.4" ILI9341 CS/RS/D0/D1 shield across all 4 rotations
+    _cal = { 500, 3550, 500, 3550, false, true, false };
     _wasPressed = false;
     _lastTapMs = 0;
     _dragStartX = 0;
     _dragStartY = 0;
+    _dragStartRawA = 0;
+    _dragStartRawB = 0;
     _lastValidX = 0;
     _lastValidY = 0;
     _swipeConsumed = false;
@@ -180,7 +190,7 @@ public:
     int pressure = 4095 - (z2 - z1);
 
     // Real press pulls XM up (>180) and YP down (<3850) simultaneously
-    if (pressure < 650 || z1 < 150 || z2 > 3850) {
+    if (pressure < 750 || z1 < 150 || z2 > 3850) {
       if (_tft) _tft->restoreBusPins();
       outZ = 0;
       return false;
@@ -221,7 +231,7 @@ public:
     // CRITICAL: Immediately restore TFT bus pins to OUTPUT mode
     if (_tft) _tft->restoreBusPins();
 
-    if (pressure2 < 650 || zCheck1 < 150 || zCheck2 > 3850 || rawA < 100 || rawB < 100) {
+    if (pressure2 < 750 || zCheck1 < 150 || zCheck2 > 3850 || rawA < 100 || rawB < 100) {
       outZ = 0;
       return false;
     }
@@ -269,7 +279,7 @@ public:
   }
 
   TouchEvent poll(int rotation, int scrW, int scrH) {
-    TouchEvent evt = { false, false, _lastValidX, _lastValidY, 0, 0 };
+    TouchEvent evt = { false, false, false, _lastValidX, _lastValidY, _dragStartX, _dragStartY, 0, 0, 0, 0 };
     if (!_touchEnabled) return evt;
 
     int rawA = 0, rawB = 0, rawZ = 0;
@@ -281,29 +291,41 @@ public:
       evt.isPressed = true;
       evt.x = px;
       evt.y = py;
+      evt.rawA = rawA;
+      evt.rawB = rawB;
       evt.z = rawZ;
       _lastValidX = px;
       _lastValidY = py;
 
-      unsigned long now = millis();
       if (!_wasPressed) {
         _wasPressed = true;
         _dragStartX = px;
         _dragStartY = py;
+        _dragStartRawA = rawA;
+        _dragStartRawB = rawB;
         _swipeConsumed = false;
-        if (now - _lastTapMs > 180) {
-          evt.justPressed = true;
-          _lastTapMs = now;
-        }
+        evt.justPressed = true;
+        evt.tapX = px;
+        evt.tapY = py;
       } else if (!_swipeConsumed) {
         int dx = px - _dragStartX;
         int dy = abs(py - _dragStartY);
-        if (abs(dx) >= 52 && dy < 48) {
+        if (abs(dx) >= 44 && dy < 65) {
           _swipeConsumed = true;
           evt.swipeDir = (dx < 0) ? -1 : 1;
         }
       }
-    } else {
+    } else if (_wasPressed) {
+      // Finger just released: fire justTapped unless consumed by a horizontal swipe
+      unsigned long now = millis();
+      if (!_swipeConsumed && (now - _lastTapMs > 160)) {
+        evt.justTapped = true;
+        evt.tapX = _dragStartX;
+        evt.tapY = _dragStartY;
+        evt.rawA = _dragStartRawA;
+        evt.rawB = _dragStartRawB;
+        _lastTapMs = now;
+      }
       _wasPressed = false;
       _swipeConsumed = false;
     }

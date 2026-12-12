@@ -41,10 +41,10 @@
  *
  * TOUCHSCREEN CONTROLS:
  *   1. Tap Bottom Tabs [IN], [SCOPE], [OUT], [SET] to jump straight to any page.
- *   2. Swipe Left / Right across the screen to flip between dashboards.
- *   3. On [SCOPE]: Tap the waveform area to toggle HOLD / LIVE freeze.
- *   4. On [SET]:   Tap [LIGHT/DARK], [PORT/LAND], or [CALIB] (3-point wizard).
- *   5. Calibration & Theme persist to NVS Flash (shared with VirtualLab_ESP32).
+ *   2. Swipe Left -> Next Screen | Swipe Right -> Previous Screen.
+ *   3. On [SCOPE]: Tap strictly inside the graph box to toggle HOLD / LIVE.
+ *   4. On [SET]:   Tap [LIGHT MODE / DARK MODE] or [PORTRAIT / LANDSCAPE].
+ *   5. Theme & Orientation persist to NVS Flash (shared with VirtualLab_ESP32).
  * ==============================================================================
  */
 
@@ -72,7 +72,7 @@
 #define TFT_D6    21
 #define TFT_D7    22
 
-#define TFT_ORIENTATION    0  // 0 = Portrait (240x320), 1 = Landscape (320x240)
+#define TFT_ORIENTATION    1  // 0 = Portrait (240x320), 1 = Landscape (320x240) [DEFAULT]
 #define PIN_BUTTON_NAV     0  // Onboard ESP32 BOOT button (backup switcher)
 #define DEBUG_TOUCH_SERIAL 1  // 1 = Print raw touch & screen events to Serial Monitor
 
@@ -141,40 +141,48 @@ void setup() {
   pinMode(PIN_BUTTON_NAV, INPUT_PULLUP);
 
   // Load saved Touch Calibration & Theme/Orientation from NVS Flash
-  prefs.begin("hil_cfg", true);
+  prefs.begin("hil_cfg", false);
+  if (!prefs.getBool("v24_init3", false)) {
+    prefs.putBool("v24_init3", true);
+    prefs.putInt("rotation", TFT_ORIENTATION);
+    prefs.putBool("invert", true);
+    prefs.putBool("ts_cal_ok", false);
+  }
   bool savedDark = prefs.getBool("theme_dark", true);
   int savedRot   = prefs.getInt("rotation", TFT_ORIENTATION);
-  if (prefs.getBool("ts_cal_ok", false)) {
+  bool savedInv  = prefs.getBool("invert", true);
+  bool hasCalib  = prefs.getBool("ts_cal_ok", false);
+  if (hasCalib) {
     TouchCalibration cal;
-    cal.minA   = prefs.getInt("ts_minA", 350);
-    cal.maxA   = prefs.getInt("ts_maxA", 3750);
-    cal.minB   = prefs.getInt("ts_minB", 350);
-    cal.maxB   = prefs.getInt("ts_maxB", 3750);
+    cal.minA   = prefs.getInt("ts_minA", 500);
+    cal.maxA   = prefs.getInt("ts_maxA", 3550);
+    cal.minB   = prefs.getInt("ts_minB", 500);
+    cal.maxB   = prefs.getInt("ts_maxB", 3550);
     cal.swapXY = prefs.getBool("ts_swap", false);
-    cal.invX   = prefs.getBool("ts_invX", false);
-    cal.invY   = prefs.getBool("ts_invY", true);
+    cal.invX   = prefs.getBool("ts_invX", true);
+    cal.invY   = prefs.getBool("ts_invY", false);
     display.getTouch()->setCalibration(cal);
     Serial.printf("[TOUCH] Loaded Flash Calibration: A[%d..%d] B[%d..%d] swap=%d invX=%d invY=%d\n",
                   cal.minA, cal.maxA, cal.minB, cal.maxB, cal.swapXY, cal.invX, cal.invY);
-  } else {
-    Serial.println(F("[TOUCH] Using default calibration. Open SET -> CALIB to calibrate."));
   }
   prefs.end();
 
-  // Initialize DisplayOS
   display.applyTheme(savedDark);
   display.begin(savedRot);
+  display.setDisplayInversion(savedInv);
   lastLoggedScreen = display.getScreen();
 
-  // Auto-detect which D0..D7 pins share the 4-wire resistive touch plates with RS & WR
+  // Auto-detect which D0..D7 pins share the 4-wire resistive touch plates with RS & CS
   const int busDataPins[8] = { TFT_D0, TFT_D1, TFT_D2, TFT_D3, TFT_D4, TFT_D5, TFT_D6, TFT_D7 };
-  display.getTouch()->autoDetectTouchPins(busDataPins);
+  if (display.getTouch()->autoDetectTouchPins(busDataPins) && !hasCalib) {
+    display.startTouchCalibration();
+  }
 
   Serial.println(F("[OK] Parallel DisplayOS + Touch Ready!"));
   Serial.println(F("  - Tap tabs [IN] [SCOPE] [OUT] [SET] at bottom"));
-  Serial.println(F("  - Swipe Left/Right to change screens"));
-  Serial.println(F("  - Tap [SCOPE] graph to toggle HOLD / LIVE"));
-  Serial.println(F("  - On [SET], tap LIGHT/DARK, PORT/LAND, or CALIB"));
+  Serial.println(F("  - Swipe Left -> Next Screen | Swipe Right -> Prev Screen"));
+  Serial.println(F("  - On [SCOPE], tap inside graph box to toggle HOLD / LIVE"));
+  Serial.println(F("  - On [SET], tap LIGHT/DARK or PORTRAIT/LANDSCAPE"));
 }
 
 // ==============================================================================
@@ -226,7 +234,7 @@ void loop() {
 #if DEBUG_TOUCH_SERIAL
     // Optional non-intrusive debug print once per second if someone holds screen
     static unsigned long lastRawPrint = 0;
-    if (!display.isCalibratingActive() && nowMillis - lastRawPrint > 400) {
+    if (!display.isCalibratingActive() && nowMillis - lastRawPrint > 150) {
       int rA = 0, rB = 0, rZ = 0;
       if (display.getTouch()->readRaw(rA, rB, rZ)) {
         lastRawPrint = nowMillis;

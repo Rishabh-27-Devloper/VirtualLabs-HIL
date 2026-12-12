@@ -160,9 +160,9 @@ public:
     int guardPin = (ypPin == cs || xmPin == cs) ? wr : cs;
     touch = new TouchDriver(tft, guardPin, xpPin, xmPin, ypPin, ymPin);
 
-    currentRotation = 0; // Default to Portrait (240x320)
-    scrW = 240;
-    scrH = 320;
+    currentRotation = 1; // Default to Landscape (320x240)
+    scrW = 320;
+    scrH = 240;
     currentScreen = 0;
     totalScreens = 4;    // 0: Ingress, 1: Scope, 2: Actuators, 3: Settings/QR
     manualPageTriggered = false;
@@ -171,7 +171,7 @@ public:
     scopePaused = false;
     isCalibrating = false;
     calibStep = 0;
-    calibSavedRot = 0;
+    calibSavedRot = 1;
     touchSettingsChanged = false;
     touchCalibUpdated = false;
 
@@ -179,7 +179,7 @@ public:
     lastScopePlotCount = 0;
     toastActive = false;
     toastExpiresAt = 0;
-    displayInverted = false;
+    displayInverted = true; // 2.4" ILI9341 REV=1 panels require INVON (0x21) for true Dark/Light polarity
 
     lastActiveAdcCount = -1;
     lastActiveAdcIdx0 = -1;
@@ -330,11 +330,11 @@ public:
   }
 
   // ─── Initialization & Hardware Boot ─────────────────────────────────────────
-  void begin(int rotation = 0) {
+  void begin(int rotation = 1) {
     currentRotation = rotation;
 
     tft->begin();
-    tft->invertDisplay(false);
+    tft->invertDisplay(displayInverted);
     tft->setRotation(currentRotation);
 
     scrW = tft->width();
@@ -342,7 +342,7 @@ public:
 
     tft->fillScreen(theme.bg);
     drawBootSplash();
-    delay(800);
+    delay(2000);
 
     tft->fillScreen(theme.bg);
     drawGlobalFrame();
@@ -464,9 +464,9 @@ public:
     int barW = boxW - 36;
     int barY = boxY + (isLandscape() ? 116 : 144);
     tft->fillRoundRect(boxX + 18, barY, barW, 6, 3, theme.barTrough);
-    for (int w = 0; w <= barW; w += 12) {
+    for (int w = 0; w <= barW; w += 8) {
       tft->fillRoundRect(boxX + 18, barY, w, 6, 3, theme.cyan);
-      delay(15);
+      delay(35);
     }
   }
 
@@ -1326,15 +1326,16 @@ public:
         tft->setCursor(cardX + 8, cardY + 70);
         tft->print("SRAM:");
 
-        // 3 Touch Action Buttons below Info Card (y=166..196)
-        const char* btnLbls[3] = { isDarkMode ? "LIGHT" : "DARK", isLandscape() ? "PORT" : "LAND", "CALIB" };
-        uint16_t btnCols[3] = { theme.cyan, theme.purple, theme.amber };
-        for (int b = 0; b < 3; b++) {
-          int bx = cardX + (b * 62);
-          tft->fillRoundRect(bx, 166, 56, 28, 5, theme.panelAlt);
-          tft->drawRoundRect(bx, 166, 56, 28, 5, btnCols[b]);
+        // 2 Touch Action Buttons below Info Card (y=166..196)
+        const char* btnLbls[2] = { isDarkMode ? "LIGHT MODE" : "DARK MODE", isLandscape() ? "PORTRAIT" : "LANDSCAPE" };
+        uint16_t btnCols[2] = { theme.cyan, theme.purple };
+        for (int b = 0; b < 2; b++) {
+          int bx = cardX + (b * 94);
+          tft->fillRoundRect(bx, 166, 86, 28, 5, theme.panelAlt);
+          tft->drawRoundRect(bx, 166, 86, 28, 5, btnCols[b]);
           tft->setTextColor(btnCols[b], theme.panelAlt);
-          tft->setCursor(bx + 12, 176);
+          int lblLen = strlen(btnLbls[b]);
+          tft->setCursor(bx + max(4, (86 - (lblLen * 6)) / 2), 176);
           tft->print(btnLbls[b]);
         }
       } else {
@@ -1367,15 +1368,16 @@ public:
         tft->setCursor(urlX, 190);
         tft->print(settingsUrl);
 
-        // 3 Touch Action Buttons Row (y=203..227)
-        const char* btnLbls[3] = { isDarkMode ? "LIGHT" : "DARK", isLandscape() ? "PORT" : "LAND", "CALIB" };
-        uint16_t btnCols[3] = { theme.cyan, theme.purple, theme.amber };
-        for (int b = 0; b < 3; b++) {
-          int bx = 6 + (b * 78);
-          tft->fillRoundRect(bx, 203, 72, 24, 5, theme.panelAlt);
-          tft->drawRoundRect(bx, 203, 72, 24, 5, btnCols[b]);
+        // 2 Touch Action Buttons Row (y=203..227)
+        const char* btnLbls[2] = { isDarkMode ? "LIGHT MODE" : "DARK MODE", isLandscape() ? "PORTRAIT" : "LANDSCAPE" };
+        uint16_t btnCols[2] = { theme.cyan, theme.purple };
+        for (int b = 0; b < 2; b++) {
+          int bx = 6 + (b * 118);
+          tft->fillRoundRect(bx, 203, 110, 24, 5, theme.panelAlt);
+          tft->drawRoundRect(bx, 203, 110, 24, 5, btnCols[b]);
           tft->setTextColor(btnCols[b], theme.panelAlt);
-          tft->setCursor(bx + 18, 211);
+          int lblLen = strlen(btnLbls[b]);
+          tft->setCursor(bx + max(4, (110 - (lblLen * 6)) / 2), 211);
           tft->print(btnLbls[b]);
         }
 
@@ -1511,6 +1513,12 @@ public:
     drawCalibScreen();
   }
 
+  void cancelCalibration() {
+    if (!isCalibrating) return;
+    isCalibrating = false;
+    setOrientation(calibSavedRot);
+  }
+
   void finishTouchCalibration() {
     int dA = abs(calibPts[1][0] - calibPts[0][0]);
     int dB = abs(calibPts[1][1] - calibPts[0][1]);
@@ -1550,6 +1558,9 @@ public:
     touchCalibUpdated = true;
     isCalibrating = false;
 
+    Serial.printf("[TOUCH CALIB] Solved: A[%d..%d] B[%d..%d] swap=%d invX=%d invY=%d\n",
+                  cal.minA, cal.maxA, cal.minB, cal.maxB, cal.swapXY, cal.invX, cal.invY);
+
     setOrientation(calibSavedRot);
     notifyEvent("Touch Calibrated!");
   }
@@ -1559,15 +1570,21 @@ public:
 
     if (isCalibrating) {
       static bool waitingRelease = false;
+      static int holdSamples = 0;
       int rawA = 0, rawB = 0, rawZ = 0;
       bool pressed = touch->readRaw(rawA, rawB, rawZ);
 
-      if (pressed && !waitingRelease) {
-        calibPts[calibStep][0] = rawA;
-        calibPts[calibStep][1] = rawB;
+      if (pressed) {
+        holdSamples++;
+        if (!waitingRelease || holdSamples <= 4) {
+          // Latch steady reading after initial contact settles
+          calibPts[calibStep][0] = rawA;
+          calibPts[calibStep][1] = rawB;
+        }
         waitingRelease = true;
-      } else if (!pressed && waitingRelease) {
+      } else if (waitingRelease) {
         waitingRelease = false;
+        holdSamples = 0;
         calibStep++;
         if (calibStep >= 3) {
           finishTouchCalibration();
@@ -1580,21 +1597,29 @@ public:
 
     TouchEvent evt = touch->poll(currentRotation, scrW, scrH);
 
-    // 1. Horizontal swipe across content area
+    // 1. Horizontal swipe across content area (Swipe Left -> Next, Swipe Right -> Prev)
     if (evt.swipeDir == -1) {
+      Serial.printf("[TOUCH SWIPE] LEFT -> Next Screen (from %d)\n", currentScreen);
       nextScreen();
       return;
     } else if (evt.swipeDir == 1) {
+      Serial.printf("[TOUCH SWIPE] RIGHT -> Prev Screen (from %d)\n", currentScreen);
       prevScreen();
       return;
     }
 
-    if (!evt.justPressed) return;
+    // Wait for finger release without swipe before triggering taps (prevents swipe blocking!)
+    if (!evt.justTapped) return;
 
-    // 2. Direct Bottom Smartphone Tab Bar Tap (y >= scrH - 28)
-    if (evt.y >= scrH - 28) {
+    int tx = evt.tapX;
+    int ty = evt.tapY;
+    Serial.printf("[TOUCH TAP] x=%d y=%d (rawA=%d rawB=%d) scr=%dx%d rot=%d page=%d\n",
+                  tx, ty, evt.rawA, evt.rawB, scrW, scrH, currentRotation, currentScreen);
+
+    // 2. Direct Bottom Smartphone Tab Bar Tap (y >= scrH - 36, clear of Page 3 buttons)
+    if (ty >= scrH - 36) {
       int tabW = scrW / totalScreens;
-      int tappedTab = constrain(evt.x / max(1, tabW), 0, totalScreens - 1);
+      int tappedTab = constrain(tx / max(1, tabW), 0, totalScreens - 1);
       if (tappedTab != currentScreen) {
         setScreen(tappedTab);
       }
@@ -1602,23 +1627,29 @@ public:
     }
 
     // 3. Page-Specific Interactive Controls
-    if (currentScreen == 1 && evt.y >= 44) {
-      // Tap Scope area to toggle HOLD / LIVE freeze
-      toggleScopePause();
+    if (currentScreen == 1) {
+      // Strictly limit HOLD / LIVE toggle to the Graph Area only
+      int scopeX = isLandscape() ? 8 : 6;
+      int scopeY = 48;
+      int scopeW = isLandscape() ? 200 : (scrW - 12);
+      int scopeH = 140;
+      if (tx >= scopeX && tx <= (scopeX + scopeW) && ty >= scopeY && ty <= (scopeY + scopeH)) {
+        toggleScopePause();
+      }
     } else if (currentScreen == 3) {
       int tappedBtn = -1;
       if (isLandscape()) {
-        if (evt.y >= 162 && evt.y <= 202) {
-          for (int b = 0; b < 3; b++) {
-            int bx = 134 + (b * 62);
-            if (evt.x >= bx && evt.x <= bx + 56) tappedBtn = b;
+        if (ty >= 158 && ty <= 198) {
+          for (int b = 0; b < 2; b++) {
+            int bx = 134 + (b * 94);
+            if (tx >= bx - 4 && tx <= bx + 90) tappedBtn = b;
           }
         }
       } else {
-        if (evt.y >= 198 && evt.y <= 230) {
-          for (int b = 0; b < 3; b++) {
-            int bx = 6 + (b * 78);
-            if (evt.x >= bx && evt.x <= bx + 72) tappedBtn = b;
+        if (ty >= 196 && ty <= 234) {
+          for (int b = 0; b < 2; b++) {
+            int bx = 6 + (b * 118);
+            if (tx >= bx - 4 && tx <= bx + 114) tappedBtn = b;
           }
         }
       }
@@ -1629,8 +1660,6 @@ public:
       } else if (tappedBtn == 1) {
         toggleOrientation();
         touchSettingsChanged = true;
-      } else if (tappedBtn == 2) {
-        startTouchCalibration();
       }
     }
   }
