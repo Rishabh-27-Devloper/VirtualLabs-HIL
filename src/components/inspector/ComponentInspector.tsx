@@ -2175,22 +2175,15 @@ export const ComponentInspector: React.FC = () => {
                     <option value="A1">A1 (GPIO 39 / VN — 12-Bit ADC1)</option>
                     <option value="A2">A2 (GPIO 34 — 12-Bit ADC1)</option>
                     <option value="A3">A3 (GPIO 35 — 12-Bit ADC1)</option>
-                    <option value="A4">A4 (GPIO 32 — 12-Bit ADC1)</option>
-                    <option value="A5">A5 (GPIO 33 — 12-Bit ADC1)</option>
                     <option value="D0">D0 (GPIO 13 — Digital In, Pulldown)</option>
-                    <option value="D1">D1 (GPIO 14 — Digital In, Pulldown)</option>
-                    <option value="D4">D4 (GPIO 27 — Digital In, Pulldown)</option>
-                    <option value="D5">D5 (GPIO 16 — Digital In, Pulldown)</option>
-                    <option value="D6">D6 (GPIO 17 — Digital In, Pulldown)</option>
+                    <option value="D1">D1 (GPIO 2 — Digital In, Pulldown)</option>
                   </>
                 ) : (
                   <>
                     <option value="DAC0">DAC0 (GPIO 25 — True 8-Bit Analog DAC, 0..3.3V)</option>
                     <option value="DAC1">DAC1 (GPIO 26 — True 8-Bit Analog DAC, 0..3.3V)</option>
-                    <option value="PWM0">PWM0 (GPIO 19 — High-Speed Hardware PWM)</option>
-                    <option value="PWM1">PWM1 (GPIO 22 — High-Speed Hardware PWM)</option>
-                    <option value="D2">D2 (GPIO 12 — Digital Output)</option>
-                    <option value="D3">D3 (GPIO 5 — Digital Output)</option>
+                    <option value="PWM0">PWM0 (GPIO 5 — High-Speed Hardware PWM)</option>
+                    <option value="PWM1">PWM1 (GPIO 23 — High-Speed Hardware PWM)</option>
                   </>
                 )}
               </select>

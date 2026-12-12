@@ -1,30 +1,26 @@
 /*
  * ==============================================================================
- * VirtualLab-HIL — DisplayOS: Modern Smartphone-Grade Mini OS for 2.8" TFT LCD
+ * VirtualLab-HIL — DisplayOS: Modern Smartphone-Grade Mini OS for 2.4" TFT Shield
  * ==============================================================================
- * Compatible with 2.8" SPI TFT LCD (ST7789 or ILI9341 controller, 240x320).
+ * Compatible with 2.4" 8-Bit Parallel TFT LCD Shield (ILI9341 / SPFD5408, 240x320)
+ * with Wi-Fi-Safe 4-Wire Resistive Touchscreen Control.
  *
  * MAJOR CAPABILITIES:
- *   1. Modern Smartphone Tab Bar Navigation:
+ *   1. Touch-Interactive Smartphone Tab Bar Navigation:
  *      - 4 dedicated tabs: [IN], [SCOPE], [OUT], [SET]
- *      - Active tab connects directly to view with cyan accent & rounded pill
- *      - Inactive tabs show clean vector icons in muted slate
- *      - ZERO dots, ZERO screen numbers, ZERO [NEXT] prompt text
+ *      - Tap any tab directly, swipe left/right across content, or click BOOT
+ *      - Tap Oscilloscope screen to freeze/resume (HOLD / LIVE)
+ *      - Interactive [Theme], [Rotate], and [Calibrate] touch buttons on Settings
  *   2. Active ADC Ingress Pin Mechanism:
- *      - Automatically discovers and displays ONLY the active ADC sensor pins
+ *      - Automatically discovers and displays ONLY the active ADC sensor pins (A0-A3)
  *      - Maximum 2 pins displayed with large, high-visibility voltages (Size 3 / 4)
- *      - All 5 digital sensor inputs (D0, D1, D4, D5, D6) displayed in high-contrast pills
+ *      - Digital sensor inputs (D0, D1) displayed in high-contrast pills
  *   3. Zero-Flicker Differential Redraw Engine:
- *      - Differential progress bars (no full-bar erasures)
- *      - Opaque text overwrites (setTextColor with background)
- *      - Digital pills only redraw upon state transition (0 -> 1 or 1 -> 0)
- *      - Tab bar only redraws when switching tabs
- *      - Header clock only updates once per second
- *   4. Clean Smartphone Screen Headers:
- *      - Single bold title per screen, NO unwanted subtitles
- *   5. Web-Driven Theme, Orientation & Color Inversion:
+ *      - High-speed 8-bit parallel GPIO register bus via ParallelTFT.h
+ *      - Differential progress bars, opaque text overwrites, state-cached pills
+ *   4. Web-Driven & Touch-Driven Theme, Orientation & Calibration:
  *      - Genuine High-Contrast Dark Mode & Crisp Light Mode
- *      - Hardware inversion toggle to support all ST7789/ILI9341 panel variants
+ *      - 3-point interactive touchscreen calibration persisted to NVS Flash
  *      - Dynamic Scannable QR Code on Settings page (http://<ip>/settings)
  * ==============================================================================
  */
@@ -33,16 +29,11 @@
 #define DISPLAY_OS_H
 
 #include <Arduino.h>
-#include <SPI.h>
 #include <Adafruit_GFX.h>
 #include <time.h>
 #include "qrcode.h"
-
-#ifdef USE_ST7789_DRIVER
-  #include <Adafruit_ST7789.h>
-#else
-  #include <Adafruit_ILI9341.h>
-#endif
+#include "ParallelTFT.h"
+#include "TouchDriver.h"
 
 // ─── Modern Smartphone 16-Bit 565 Theme Definition ──────────────────────────
 struct OSTheme {
@@ -95,18 +86,24 @@ struct ActiveAdcPin {
 
 class DisplayOS {
 private:
-#ifdef USE_ST7789_DRIVER
-  Adafruit_ST7789* tft;
-#else
-  Adafruit_ILI9341* tft;
-#endif
-  int csPin, dcPin, rstPin, blPin;
+  ParallelTFT* tft;
+  TouchDriver* touch;
+  int csPin, rsPin, wrPin, rstPin;
   int currentRotation;
   int scrW, scrH;
   int currentScreen;
   int totalScreens;
   bool manualPageTriggered;
   bool apScreenRendered;
+
+  // Interactive Touch UI & Calibration States
+  bool scopePaused;
+  bool isCalibrating;
+  int calibStep;
+  int calibSavedRot;
+  int calibPts[3][2];
+  bool touchSettingsChanged;
+  bool touchCalibUpdated;
 
   // Theme & Inversion Engine
   bool isDarkMode;
@@ -127,13 +124,13 @@ private:
   float activeScopeVal2;
   bool hasScopeCh2;
 
-  // Pin Diagnostics & Active Ingress Cache
-  PinDiagnostic diagA[6];
-  int diagD[5];
+  // Pin Diagnostics & Active Ingress Cache (A0-A3 on ADC1, D0-D1 Digital)
+  PinDiagnostic diagA[4];
+  int diagD[2];
   int lastActiveAdcCount;
   int lastActiveAdcIdx0;
   int lastActiveAdcIdx1;
-  int lastRenderedD[5];
+  int lastRenderedD[2];
 
   // Zero-Flicker Header & Footer State Caching
   unsigned long lastHeaderUptime;
@@ -150,16 +147,19 @@ private:
   char currentIP[32];
 
 public:
-  DisplayOS(int cs, int dc, int rst = -1, int bl = -1) {
+  DisplayOS(int cs, int rs, int wr, int rst,
+            int d0, int d1, int d2, int d3,
+            int d4, int d5, int d6, int d7,
+            int rd = -1,
+            int xpPin = 21, int xmPin = 32, int ypPin = 33, int ymPin = 22) {
     csPin = cs;
-    dcPin = dc;
+    rsPin = rs;
+    wrPin = wr;
     rstPin = rst;
-    blPin = bl;
-#ifdef USE_ST7789_DRIVER
-    tft = new Adafruit_ST7789(csPin, dcPin, rstPin);
-#else
-    tft = new Adafruit_ILI9341(csPin, dcPin, rstPin);
-#endif
+    tft = new ParallelTFT(cs, rs, wr, rst, d0, d1, d2, d3, d4, d5, d6, d7, rd);
+    int guardPin = (ypPin == cs || xmPin == cs) ? wr : cs;
+    touch = new TouchDriver(tft, guardPin, xpPin, xmPin, ypPin, ymPin);
+
     currentRotation = 0; // Default to Portrait (240x320)
     scrW = 240;
     scrH = 320;
@@ -167,6 +167,14 @@ public:
     totalScreens = 4;    // 0: Ingress, 1: Scope, 2: Actuators, 3: Settings/QR
     manualPageTriggered = false;
     apScreenRendered = false;
+
+    scopePaused = false;
+    isCalibrating = false;
+    calibStep = 0;
+    calibSavedRot = 0;
+    touchSettingsChanged = false;
+    touchCalibUpdated = false;
+
     scopeWriteIdx = 0;
     lastScopePlotCount = 0;
     toastActive = false;
@@ -176,7 +184,7 @@ public:
     lastActiveAdcCount = -1;
     lastActiveAdcIdx0 = -1;
     lastActiveAdcIdx1 = -1;
-    for (int i = 0; i < 5; i++) lastRenderedD[i] = -1;
+    for (int i = 0; i < 2; i++) lastRenderedD[i] = -1;
     lastHeaderUptime = 9999999;
     lastHeaderStatus = -1;
     lastRenderedFooterScreen = -1;
@@ -203,7 +211,7 @@ public:
     activeScopeVal2 = -1.0f;
     hasScopeCh2 = false;
 
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < 4; i++) {
       diagA[i].currentVoltage = 0.0f;
       for (int s = 0; s < 30; s++) diagA[i].samples[s] = 0.0f;
       diagA[i].sampleIdx = 0;
@@ -215,7 +223,20 @@ public:
       diagA[i].candidateState = PIN_STATE_OPEN;
       diagA[i].candidateCount = 0;
     }
-    for (int i = 0; i < 5; i++) diagD[i] = 0;
+    for (int i = 0; i < 2; i++) diagD[i] = 0;
+  }
+
+  TouchDriver* getTouch() { return touch; }
+  bool isCalibratingActive() const { return isCalibrating; }
+  bool consumeSettingsChanged() {
+    bool v = touchSettingsChanged;
+    touchSettingsChanged = false;
+    return v;
+  }
+  bool consumeCalibrationUpdated() {
+    bool v = touchCalibUpdated;
+    touchCalibUpdated = false;
+    return v;
   }
 
   bool isLandscape() const {
@@ -310,20 +331,10 @@ public:
 
   // ─── Initialization & Hardware Boot ─────────────────────────────────────────
   void begin(int rotation = 0) {
-    if (blPin >= 0) {
-      pinMode(blPin, OUTPUT);
-      digitalWrite(blPin, HIGH);
-    }
-
     currentRotation = rotation;
 
-#ifdef USE_ST7789_DRIVER
-    tft->init(240, 320);
-    // Explicitly set normal (non-inverted) color mode for standard 2.8" SPI panels
+    tft->begin();
     tft->invertDisplay(false);
-#else
-    tft->begin(27000000);
-#endif
     tft->setRotation(currentRotation);
 
     scrW = tft->width();
@@ -471,7 +482,7 @@ public:
 
     tft->setTextColor(theme.cyan, theme.statusBar);
     tft->setCursor(isLandscape() ? 120 : 66, 6);
-    tft->print(isLandscape() ? "VIRTUALLAB-HIL NODE" : "VL-HIL 2.8\"");
+    tft->print(isLandscape() ? "VIRTUALLAB-HIL NODE" : "VL-HIL 2.4\"");
 
     // Force draw tab bar on frame init
     updateFooter(true);
@@ -651,9 +662,21 @@ public:
   }
 
   void feedScopeSample(float val1, float val2 = -1.0f) {
+    if (scopePaused) return;
     scopeWaveform1[scopeWriteIdx] = constrain(val1, 0.0f, 3.3f);
     scopeWaveform2[scopeWriteIdx] = (val2 >= 0.0f) ? constrain(val2, 0.0f, 3.3f) : -1.0f;
     scopeWriteIdx = (scopeWriteIdx + 1) % SCOPE_BUFFER_SIZE;
+  }
+
+  void toggleScopePause() {
+    scopePaused = !scopePaused;
+    if (currentScreen == 1) {
+      renderPage(1, true);
+    }
+  }
+
+  bool isScopePaused() const {
+    return scopePaused;
   }
 
   void setActiveScopePins(const char* pin1, float val1, const char* pin2 = nullptr, float val2 = -1.0f) {
@@ -678,10 +701,9 @@ public:
   }
 
   // ─── Rock-Solid Pin Diagnostics DSP (No Flapping or Bouncing) ──────────────
-  void feedInputDiagnostics(float a0, float a1, float a2, float a3, float a4, float a5,
-                            int d0, int d1, int d4, int d5, int d6) {
-    float a[6] = { a0, a1, a2, a3, a4, a5 };
-    for (int i = 0; i < 6; i++) {
+  void feedInputDiagnostics(float a0, float a1, float a2, float a3, int d0, int d1) {
+    float a[4] = { a0, a1, a2, a3 };
+    for (int i = 0; i < 4; i++) {
       diagA[i].currentVoltage = a[i];
       diagA[i].samples[diagA[i].sampleIdx] = a[i];
       diagA[i].sampleIdx = (diagA[i].sampleIdx + 1) % 30;
@@ -720,19 +742,19 @@ public:
         diagA[i].candidateCount = 1;
       }
     }
-    diagD[0] = d0; diagD[1] = d1; diagD[2] = d4; diagD[3] = d5; diagD[4] = d6;
+    diagD[0] = d0; diagD[1] = d1;
   }
 
   // ─── Active ADC Ingress Pin Detection Algorithm ─────────────────────────────
-  // Discovers up to 2 actively connected/driven ADC pins. Falls back to A0.
-  int getActiveAdcPins(float a[6], ActiveAdcPin activePins[2]) {
-    const char* pinNames[6]   = { "A0 (VP)", "A1 (VN)", "A2 (34)", "A3 (35)", "A4 (32)", "A5 (33)" };
-    const char* pinDetails[6] = { "GPIO 36 / ADC1_0", "GPIO 39 / ADC1_3", "GPIO 34 / ADC1_6", "GPIO 35 / ADC1_7", "GPIO 32 / ADC1_4", "GPIO 33 / ADC1_5" };
+  // Discovers up to 2 actively connected/driven ADC1 pins (A0-A3). Falls back to A0.
+  int getActiveAdcPins(float a[4], ActiveAdcPin activePins[2]) {
+    const char* pinNames[4]   = { "A0 (VP)", "A1 (VN)", "A2 (34)", "A3 (35)" };
+    const char* pinDetails[4] = { "GPIO 36 / ADC1_0", "GPIO 39 / ADC1_3", "GPIO 34 / ADC1_6", "GPIO 35 / ADC1_7" };
     int count = 0;
 
-    for (int i = 0; i < 6; i++) {
-      bool isActive = (diagA[i].state == PIN_STATE_ACTIVE || 
-                       diagA[i].state == PIN_STATE_VCC || 
+    for (int i = 0; i < 4; i++) {
+      bool isActive = (diagA[i].state == PIN_STATE_ACTIVE ||
+                       diagA[i].state == PIN_STATE_VCC ||
                        (a[i] > 0.18f && diagA[i].state != PIN_STATE_OPEN) ||
                        (diagA[i].variance >= 0.25f));
       if (isActive) {
@@ -759,14 +781,14 @@ public:
     return count;
   }
 
-  // ─── Page 0: Sensor Ingress Inputs (Active ADC Pins Only, Max 2 + All Digitals)
-  void drawPage0(bool isInitial, float a[6], int d[5]) {
+  // ─── Page 0: Sensor Ingress Inputs (Active ADC Pins Only, Max 2 + D0/D1)
+  void drawPage0(bool isInitial, float a[4], int d[2]) {
     ActiveAdcPin activePins[2];
     int activeCount = getActiveAdcPins(a, activePins);
 
     bool layoutChanged = false;
-    if (activeCount != lastActiveAdcCount || 
-        activePins[0].index != lastActiveAdcIdx0 || 
+    if (activeCount != lastActiveAdcCount ||
+        activePins[0].index != lastActiveAdcIdx0 ||
         (activeCount > 1 && activePins[1].index != lastActiveAdcIdx1)) {
       layoutChanged = true;
       lastActiveAdcCount = activeCount;
@@ -779,8 +801,7 @@ public:
       drawScreenHeader("SENSOR INGRESS");
 
       if (isLandscape()) {
-        // Landscape (320x240): Left Active ADC Cards, Right Digital Inputs
-        int leftW = 160;
+        int leftW = 166;
         if (activeCount == 1) {
           tft->fillRoundRect(6, 46, leftW, 160, 6, theme.panel);
           tft->drawRoundRect(6, 46, leftW, 160, 6, theme.border);
@@ -803,8 +824,8 @@ public:
           }
         }
 
-        int rightX = 172;
-        int rightW = scrW - 178;
+        int rightX = 178;
+        int rightW = scrW - 184;
         tft->fillRoundRect(rightX, 46, rightW, 160, 6, theme.panel);
         tft->drawRoundRect(rightX, 46, rightW, 160, 6, theme.border);
         tft->setTextSize(1);
@@ -812,7 +833,6 @@ public:
         tft->setCursor(rightX + 10, 56);
         tft->print("DIGITAL INPUTS");
       } else {
-        // Portrait (240x320): Top Active ADC Cards, Bottom 5 Digital Inputs
         if (activeCount == 1) {
           tft->fillRoundRect(6, 46, scrW - 12, 126, 8, theme.panel);
           tft->drawRoundRect(6, 46, scrW - 12, 126, 8, theme.border);
@@ -847,7 +867,7 @@ public:
         }
 
         int digY = (activeCount == 1) ? 178 : 182;
-        int digH = scrW > 240 ? 104 : 100;
+        int digH = 104;
         tft->fillRoundRect(6, digY, scrW - 12, digH, 6, theme.panel);
         tft->drawRoundRect(6, digY, scrW - 12, digH, 6, theme.border);
 
@@ -857,12 +877,12 @@ public:
         tft->print("DIGITAL SENSOR INPUTS (0 / 1)");
       }
 
-      for (int i = 0; i < 5; i++) lastRenderedD[i] = -1;
+      for (int i = 0; i < 2; i++) lastRenderedD[i] = -1;
     }
 
     // Dynamic Zero-Flicker Overwrite
     if (isLandscape()) {
-      int leftW = 160;
+      int leftW = 166;
       if (activeCount == 1) {
         tft->setTextSize(4);
         tft->setTextColor(theme.textPri, theme.panel);
@@ -880,22 +900,23 @@ public:
         }
       }
 
-      const char* dLabels[5] = { "D0", "D1", "D4", "D5", "D6" };
-      int rightX = 172;
-      for (int i = 0; i < 5; i++) {
+      const char* dLabels[2] = { "D0 (13)", "D1 (2)" };
+      int rightX = 178;
+      int rightW = scrW - 184;
+      for (int i = 0; i < 2; i++) {
         if (d[i] != lastRenderedD[i] || isInitial || layoutChanged) {
           lastRenderedD[i] = d[i];
-          int dx = rightX + 8 + ((i % 2) * 62);
-          int dy = 74 + ((i / 2) * 38);
+          int dx = rightX + 10;
+          int dy = 74 + (i * 62);
           bool isHigh = (d[i] == 1);
           uint16_t c = isHigh ? theme.green : theme.panelAlt;
-          tft->fillRoundRect(dx, dy, 54, 30, 4, c);
+          tft->fillRoundRect(dx, dy, rightW - 20, 52, 6, c);
           tft->setTextColor(isHigh ? 0x0000 : theme.textMut, c);
           tft->setTextSize(1);
-          tft->setCursor(dx + 6, dy + 4);
+          tft->setCursor(dx + 10, dy + 8);
           tft->print(dLabels[i]);
-          tft->setTextSize(2);
-          tft->setCursor(dx + 28, dy + 8);
+          tft->setTextSize(3);
+          tft->setCursor(dx + 44, dy + 18);
           tft->print(isHigh ? "1" : "0");
         }
       }
@@ -918,24 +939,25 @@ public:
         }
       }
 
-      const char* dLabels[5] = { "D0", "D1", "D4", "D5", "D6" };
+      const char* dLabels[2] = { "D0 (GPIO 13)", "D1 (GPIO 2)" };
       int digY = (activeCount == 1) ? 178 : 182;
-      for (int i = 0; i < 5; i++) {
+      int cardW = (scrW - 32) / 2;
+      for (int i = 0; i < 2; i++) {
         if (d[i] != lastRenderedD[i] || isInitial || layoutChanged) {
           lastRenderedD[i] = d[i];
-          int dx = 12 + (i * 44);
-          int dy = digY + 28;
+          int dx = 12 + (i * (cardW + 8));
+          int dy = digY + 26;
           bool isHigh = (d[i] == 1);
           uint16_t c = isHigh ? theme.green : theme.panelAlt;
-          tft->fillRoundRect(dx, dy, 40, 52, 5, c);
+          tft->fillRoundRect(dx, dy, cardW, 66, 6, c);
 
           tft->setTextColor(isHigh ? 0x0000 : theme.textMut, c);
           tft->setTextSize(1);
-          tft->setCursor(dx + 12, dy + 8);
+          tft->setCursor(dx + 10, dy + 8);
           tft->print(dLabels[i]);
 
           tft->setTextSize(3);
-          tft->setCursor(dx + 12, dy + 22);
+          tft->setCursor(dx + (cardW / 2) - 8, dy + 28);
           tft->print(isHigh ? "1" : "0");
         }
       }
@@ -955,6 +977,8 @@ public:
     if (isInitial) {
       tft->fillRect(0, 42, scrW, scrH - 70, theme.bg);
       drawScreenHeader("WAVEFORM STUDIO");
+      drawPillBadge(scrW - 56, 23, 48, 15, scopePaused ? "HOLD" : "LIVE",
+                    scopePaused ? theme.amber : theme.green, 0x0000);
 
       // Scope Display Surface
       tft->fillRoundRect(scopeX, scopeY, scopeW, scopeH, 8, theme.isDark ? 0x0000 : 0xFFFF);
@@ -985,6 +1009,10 @@ public:
         lastScopePlotY2[i] = -1;
       }
       lastScopePlotCount = 0;
+    }
+
+    if (scopePaused && !isInitial) {
+      return; // Waveform frozen on screen until user taps again
     }
 
     int plotPoints = min(scopeW - 4, SCOPE_BUFFER_SIZE);
@@ -1203,11 +1231,11 @@ public:
       tft->setTextSize(1);
       tft->setTextColor(theme.textPri, theme.panel);
       tft->setCursor(14, startY + 104);
-      tft->printf("PWM0 (19): %3d%%", pwm[0]);
+      tft->printf("PWM0 (5):  %3d%%", pwm[0]);
       drawProgressBar(120, startY + 105, 180, 6, pwm[0], 100.0f, theme.amber, theme.barTrough);
 
       tft->setCursor(14, startY + 122);
-      tft->printf("PWM1 (22): %3d%%", pwm[1]);
+      tft->printf("PWM1 (23): %3d%%", pwm[1]);
       drawProgressBar(120, startY + 123, 180, 6, pwm[1], 100.0f, theme.purple, theme.barTrough);
     } else {
       // Portrait: High-visibility Size 3 Voltages
@@ -1235,7 +1263,7 @@ public:
     }
   }
 
-  // ─── Page 3: Mobile Web Settings, Dynamic QR Code & System Telemetry ────────
+  // ─── Page 3: Mobile Web Settings, Touch Controls, Dynamic QR & Telemetry ─────
   void drawPage3(bool isInitial, const char* activeSSID = "VirtualLab-WiFi", const char* activeIP = "192.168.4.1",
                  unsigned long uptimeSec = 0, uint32_t freeHeap = 0, uint32_t totalHeap = 327680) {
     if (activeSSID && activeSSID[0]) {
@@ -1262,94 +1290,106 @@ public:
       drawScreenHeader("SYSTEM SETTINGS");
 
       if (isLandscape()) {
-        // Landscape (320x240): Left QR Card, Right Info Card
+        // Landscape (320x240): Left QR Card, Right Info Card + Touch Controls
         int qrCx = 66;
-        int qrCy = 114;
+        int qrCy = 108;
         drawDynamicQRCode(settingsUrl, qrCx, qrCy, 3);
 
         tft->setTextSize(1);
         tft->setTextColor(theme.cyan, theme.bg);
-        tft->setCursor(6, 178);
+        tft->setCursor(6, 170);
         tft->print(settingsUrl);
 
         int cardX = 134;
-        int cardY = 48;
+        int cardY = 46;
         int cardW = 180;
-        int cardH = 142;
+        int cardH = 114;
         tft->fillRoundRect(cardX, cardY, cardW, cardH, 8, theme.panel);
         tft->drawRoundRect(cardX, cardY, cardW, cardH, 8, theme.border);
 
         tft->setTextSize(1);
         tft->setTextColor(theme.amber, theme.panel);
-        tft->setCursor(cardX + 8, cardY + 10);
-        tft->print("TO CHANGE SETTINGS:");
+        tft->setCursor(cardX + 8, cardY + 8);
+        tft->print("WI-FI & WEB PORTAL:");
 
-        tft->setTextColor(theme.textSec, theme.panel);
-        tft->setCursor(cardX + 8, cardY + 24);
-        tft->print("1. Connect to Wi-Fi:");
-
-        tft->fillRoundRect(cardX + 8, cardY + 36, cardW - 16, 18, 4, theme.panelAlt);
+        tft->fillRoundRect(cardX + 8, cardY + 20, cardW - 16, 18, 4, theme.panelAlt);
         tft->setTextColor(theme.cyan, theme.panelAlt);
-        tft->setCursor(cardX + 12, cardY + 41);
+        tft->setCursor(cardX + 12, cardY + 25);
         tft->print(currentSSID);
 
-        tft->setTextColor(theme.textSec, theme.panel);
-        tft->setCursor(cardX + 8, cardY + 58);
-        tft->print("2. Scan QR to open Web UI");
-
-        tft->drawFastHLine(cardX + 8, cardY + 76, cardW - 16, theme.border);
+        tft->drawFastHLine(cardX + 8, cardY + 46, cardW - 16, theme.border);
 
         tft->setTextColor(theme.textSec, theme.panel);
-        tft->setCursor(cardX + 8, cardY + 84);
+        tft->setCursor(cardX + 8, cardY + 54);
         tft->print("Uptime:");
 
-        tft->setCursor(cardX + 8, cardY + 98);
-        tft->print("SRAM Heap:");
+        tft->setCursor(cardX + 8, cardY + 70);
+        tft->print("SRAM:");
+
+        // 3 Touch Action Buttons below Info Card (y=166..196)
+        const char* btnLbls[3] = { isDarkMode ? "LIGHT" : "DARK", isLandscape() ? "PORT" : "LAND", "CALIB" };
+        uint16_t btnCols[3] = { theme.cyan, theme.purple, theme.amber };
+        for (int b = 0; b < 3; b++) {
+          int bx = cardX + (b * 62);
+          tft->fillRoundRect(bx, 166, 56, 28, 5, theme.panelAlt);
+          tft->drawRoundRect(bx, 166, 56, 28, 5, btnCols[b]);
+          tft->setTextColor(btnCols[b], theme.panelAlt);
+          tft->setCursor(bx + 12, 176);
+          tft->print(btnLbls[b]);
+        }
       } else {
-        // Portrait (240x320): Top Instruction, Center QR, Bottom Info Card
-        int topY = 48;
-        tft->fillRoundRect(6, topY, scrW - 12, 44, 6, theme.panel);
-        tft->drawRoundRect(6, topY, scrW - 12, 44, 6, theme.border);
+        // Portrait (240x320): Compact Wi-Fi Card, QR, Touch Buttons, Telemetry Card
+        int topY = 44;
+        tft->fillRoundRect(6, topY, scrW - 12, 36, 6, theme.panel);
+        tft->drawRoundRect(6, topY, scrW - 12, 36, 6, theme.border);
 
         tft->setTextSize(1);
         tft->setTextColor(theme.textSec, theme.panel);
-        tft->setCursor(12, topY + 6);
-        tft->print("To change settings, Connect to Wi-Fi:");
-
+        tft->setCursor(12, topY + 5);
+        tft->print("Wi-Fi:");
         tft->setTextColor(theme.amber, theme.panel);
-        tft->setCursor(12, topY + 18);
-        tft->printf("\"%s\"", currentSSID);
+        tft->setCursor(52, topY + 5);
+        tft->print(currentSSID);
 
         tft->setTextColor(theme.textPri, theme.panel);
-        tft->setCursor(12, topY + 30);
-        tft->print("and scan QRCode to open Settings:");
+        tft->setCursor(12, topY + 20);
+        tft->print("Scan QR or tap controls below:");
 
         // Center Dynamic QR Code
         int qrCx = scrW / 2;
-        int qrCy = 146;
+        int qrCy = 134;
         drawDynamicQRCode(settingsUrl, qrCx, qrCy, 3);
 
         tft->setTextSize(1);
         tft->setTextColor(theme.cyan, theme.bg);
         int urlLen = strlen(settingsUrl);
         int urlX = max(6, (scrW - (urlLen * 6)) / 2);
-        tft->setCursor(urlX, 202);
+        tft->setCursor(urlX, 190);
         tft->print(settingsUrl);
 
-        int botY = 218;
-        tft->fillRoundRect(6, botY, scrW - 12, 68, 6, theme.panel);
-        tft->drawRoundRect(6, botY, scrW - 12, 68, 6, theme.border);
+        // 3 Touch Action Buttons Row (y=203..227)
+        const char* btnLbls[3] = { isDarkMode ? "LIGHT" : "DARK", isLandscape() ? "PORT" : "LAND", "CALIB" };
+        uint16_t btnCols[3] = { theme.cyan, theme.purple, theme.amber };
+        for (int b = 0; b < 3; b++) {
+          int bx = 6 + (b * 78);
+          tft->fillRoundRect(bx, 203, 72, 24, 5, theme.panelAlt);
+          tft->drawRoundRect(bx, 203, 72, 24, 5, btnCols[b]);
+          tft->setTextColor(btnCols[b], theme.panelAlt);
+          tft->setCursor(bx + 18, 211);
+          tft->print(btnLbls[b]);
+        }
+
+        // Compact System & SRAM Telemetry Card (y=233..286)
+        int botY = 233;
+        tft->fillRoundRect(6, botY, scrW - 12, 52, 6, theme.panel);
+        tft->drawRoundRect(6, botY, scrW - 12, 52, 6, theme.border);
 
         tft->setTextSize(1);
-        tft->setTextColor(theme.cyan, theme.panel);
-        tft->setCursor(14, botY + 8);
-        tft->print("SYSTEM & MEMORY TELEMETRY");
-
         tft->setTextColor(theme.textSec, theme.panel);
-        tft->setCursor(14, botY + 24);
+        tft->setCursor(14, botY + 8);
         tft->print("Uptime:");
 
-        tft->setCursor(14, botY + 40);
+        tft->setCursor(14, botY + 22);
         tft->print("SRAM:");
       }
     }
@@ -1358,27 +1398,27 @@ public:
     tft->setTextSize(1);
     if (isLandscape()) {
       int cardX = 134;
-      int cardY = 48;
+      int cardY = 46;
       tft->setTextColor(theme.green, theme.panel);
-      tft->setCursor(cardX + 56, cardY + 84);
+      tft->setCursor(cardX + 56, cardY + 54);
       tft->printf("%02luh %02lum %02lus  ", hrs, mins, secs);
 
       tft->setTextColor(theme.textPri, theme.panel);
-      tft->setCursor(cardX + 72, cardY + 98);
+      tft->setCursor(cardX + 46, cardY + 70);
       tft->printf("%luK/%luK (%d%%) ", freeKb, totalKb, freePercent);
 
-      drawProgressBar(cardX + 8, cardY + 114, 180 - 16, 6, totalKb - freeKb, totalKb, theme.cyan, theme.barTrough);
+      drawProgressBar(cardX + 8, cardY + 90, 180 - 16, 6, totalKb - freeKb, totalKb, theme.cyan, theme.barTrough);
     } else {
-      int botY = 218;
+      int botY = 233;
       tft->setTextColor(theme.green, theme.panel);
-      tft->setCursor(68, botY + 24);
+      tft->setCursor(68, botY + 8);
       tft->printf("%02luh %02lum %02lus  ", hrs, mins, secs);
 
       tft->setTextColor(theme.textPri, theme.panel);
-      tft->setCursor(54, botY + 40);
+      tft->setCursor(54, botY + 22);
       tft->printf("%lu KB / %lu KB (%d%% Free)   ", freeKb, totalKb, freePercent);
 
-      drawProgressBar(14, botY + 54, scrW - 28, 6, totalKb - freeKb, totalKb, theme.cyan, theme.barTrough);
+      drawProgressBar(14, botY + 38, scrW - 28, 6, totalKb - freeKb, totalKb, theme.cyan, theme.barTrough);
     }
   }
 
@@ -1433,6 +1473,168 @@ public:
     tft->print("VirtualLab-HIL Captive Node");
   }
 
+  // ─── Interactive 3-Point Touch Calibration Wizard ───────────────────────────
+  void drawCalibCrosshair(int cx, int cy, uint16_t col) {
+    tft->drawCircle(cx, cy, 10, col);
+    tft->drawFastHLine(cx - 15, cy, 31, col);
+    tft->drawFastVLine(cx, cy - 15, 31, col);
+    tft->fillCircle(cx, cy, 3, col);
+  }
+
+  void drawCalibScreen() {
+    tft->fillScreen(theme.bg);
+    tft->setTextSize(2);
+    tft->setTextColor(theme.cyan, theme.bg);
+    tft->setCursor(16, 120);
+    tft->print("TOUCH CALIBRATION");
+
+    tft->setTextSize(1);
+    tft->setTextColor(theme.textPri, theme.bg);
+    tft->setCursor(24, 150);
+    tft->printf("Step %d of 3: Tap crosshair", calibStep + 1);
+    tft->setTextColor(theme.textSec, theme.bg);
+    tft->setCursor(24, 166);
+    tft->print("Hold briefly then release.");
+
+    const int tx[3] = { 28, 212, 28 };
+    const int ty[3] = { 28, 28, 292 };
+    drawCalibCrosshair(tx[calibStep], ty[calibStep], theme.amber);
+  }
+
+  void startTouchCalibration() {
+    calibSavedRot = currentRotation;
+    isCalibrating = true;
+    calibStep = 0;
+    tft->setRotation(0); // Always calibrate in native 240x320 coordinates
+    scrW = tft->width();
+    scrH = tft->height();
+    drawCalibScreen();
+  }
+
+  void finishTouchCalibration() {
+    int dA = abs(calibPts[1][0] - calibPts[0][0]);
+    int dB = abs(calibPts[1][1] - calibPts[0][1]);
+
+    TouchCalibration cal;
+    if (dA >= dB) {
+      cal.swapXY = false;
+      int x1 = calibPts[0][0], x2 = calibPts[1][0];
+      int y1 = calibPts[0][1], y2 = calibPts[2][1];
+      cal.invX = (x2 < x1);
+      cal.invY = (y2 < y1);
+      int loX = min(x1, x2), hiX = max(x1, x2);
+      int loY = min(y1, y2), hiY = max(y1, y2);
+      float spanX = max(200, hiX - loX) / 0.7667f;
+      float spanY = max(200, hiY - loY) / 0.8250f;
+      cal.minA = constrain((int)(loX - spanX * 0.1167f), 0, 4095);
+      cal.maxA = constrain((int)(hiX + spanX * 0.1167f), 0, 4095);
+      cal.minB = constrain((int)(loY - spanY * 0.0875f), 0, 4095);
+      cal.maxB = constrain((int)(hiY + spanY * 0.0875f), 0, 4095);
+    } else {
+      cal.swapXY = true;
+      int x1 = calibPts[0][1], x2 = calibPts[1][1];
+      int y1 = calibPts[0][0], y2 = calibPts[2][0];
+      cal.invX = (x2 < x1);
+      cal.invY = (y2 < y1);
+      int loX = min(x1, x2), hiX = max(x1, x2);
+      int loY = min(y1, y2), hiY = max(y1, y2);
+      float spanX = max(200, hiX - loX) / 0.7667f;
+      float spanY = max(200, hiY - loY) / 0.8250f;
+      cal.minB = constrain((int)(loX - spanX * 0.1167f), 0, 4095);
+      cal.maxB = constrain((int)(hiX + spanX * 0.1167f), 0, 4095);
+      cal.minA = constrain((int)(loY - spanY * 0.0875f), 0, 4095);
+      cal.maxA = constrain((int)(hiY + spanY * 0.0875f), 0, 4095);
+    }
+
+    touch->setCalibration(cal);
+    touchCalibUpdated = true;
+    isCalibrating = false;
+
+    setOrientation(calibSavedRot);
+    notifyEvent("Touch Calibrated!");
+  }
+
+  void pollTouch() {
+    if (!touch) return;
+
+    if (isCalibrating) {
+      static bool waitingRelease = false;
+      int rawA = 0, rawB = 0, rawZ = 0;
+      bool pressed = touch->readRaw(rawA, rawB, rawZ);
+
+      if (pressed && !waitingRelease) {
+        calibPts[calibStep][0] = rawA;
+        calibPts[calibStep][1] = rawB;
+        waitingRelease = true;
+      } else if (!pressed && waitingRelease) {
+        waitingRelease = false;
+        calibStep++;
+        if (calibStep >= 3) {
+          finishTouchCalibration();
+        } else {
+          drawCalibScreen();
+        }
+      }
+      return;
+    }
+
+    TouchEvent evt = touch->poll(currentRotation, scrW, scrH);
+
+    // 1. Horizontal swipe across content area
+    if (evt.swipeDir == -1) {
+      nextScreen();
+      return;
+    } else if (evt.swipeDir == 1) {
+      prevScreen();
+      return;
+    }
+
+    if (!evt.justPressed) return;
+
+    // 2. Direct Bottom Smartphone Tab Bar Tap (y >= scrH - 28)
+    if (evt.y >= scrH - 28) {
+      int tabW = scrW / totalScreens;
+      int tappedTab = constrain(evt.x / max(1, tabW), 0, totalScreens - 1);
+      if (tappedTab != currentScreen) {
+        setScreen(tappedTab);
+      }
+      return;
+    }
+
+    // 3. Page-Specific Interactive Controls
+    if (currentScreen == 1 && evt.y >= 44) {
+      // Tap Scope area to toggle HOLD / LIVE freeze
+      toggleScopePause();
+    } else if (currentScreen == 3) {
+      int tappedBtn = -1;
+      if (isLandscape()) {
+        if (evt.y >= 162 && evt.y <= 202) {
+          for (int b = 0; b < 3; b++) {
+            int bx = 134 + (b * 62);
+            if (evt.x >= bx && evt.x <= bx + 56) tappedBtn = b;
+          }
+        }
+      } else {
+        if (evt.y >= 198 && evt.y <= 230) {
+          for (int b = 0; b < 3; b++) {
+            int bx = 6 + (b * 78);
+            if (evt.x >= bx && evt.x <= bx + 72) tappedBtn = b;
+          }
+        }
+      }
+
+      if (tappedBtn == 0) {
+        toggleTheme();
+        touchSettingsChanged = true;
+      } else if (tappedBtn == 1) {
+        toggleOrientation();
+        touchSettingsChanged = true;
+      } else if (tappedBtn == 2) {
+        startTouchCalibration();
+      }
+    }
+  }
+
   // ─── Screen Navigation Handlers ─────────────────────────────────────────────
   void nextScreen() {
     currentScreen = (currentScreen + 1) % totalScreens;
@@ -1457,9 +1659,13 @@ public:
 
   // ─── Master Loop Tick ───────────────────────────────────────────────────────
   void tick(bool isWifiConnected, bool isWsConnected, int rssi,
-            float a[6], int d[5], float dac[2], int pwm[4], int dOut[3],
+            float a[4], int d[2], float dac[2], int pwm[4], int dOut[3],
             const char* devId, const char* ip, const char* host, int port,
             bool isAPMode, const char* ssid = "VirtualLab-WiFi") {
+    if (isCalibrating) {
+      return; // Yield full display surface to calibration target wizard
+    }
+
     if (isAPMode) {
       drawAPSetupScreen("VirtualLab-ESP32-Setup", "192.168.4.1");
       return;
@@ -1487,14 +1693,14 @@ public:
   }
 
   void renderPage(int screen, bool isInitial,
-                  float a[6] = nullptr, int d[5] = nullptr,
+                  float a[4] = nullptr, int d[2] = nullptr,
                   float dac[2] = nullptr, int pwm[4] = nullptr,
                   int dOut[3] = nullptr,
                   const char* devId = "esp32", const char* ip = "0.0.0.0",
                   const char* host = "localhost", int port = 443,
                   const char* ssid = "VirtualLab-WiFi") {
-    float defaultA[6] = {0,0,0,0,0,0};
-    int defaultD[5] = {0,0,0,0,0};
+    float defaultA[4] = {0,0,0,0};
+    int defaultD[2] = {0,0};
     float defaultDac[2] = {0,0};
     int defaultPwm[4] = {0,0,0,0};
     int defaultDout[3] = {0,0,0};

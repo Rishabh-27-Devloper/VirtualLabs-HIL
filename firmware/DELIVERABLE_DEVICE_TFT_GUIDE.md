@@ -1,32 +1,64 @@
-# VirtualLab-HIL — 2.8" SPI TFT LCD Deliverable Device Guide
+# VirtualLab-HIL — 2.4" Parallel Touch TFT Shield Deliverable Device Guide
 
-This guide details the **Mobile OS (DisplayOS)** firmware architecture for the 2.8-inch SPI TFT LCD (240x320) connected to an ESP32 Hardware-in-the-Loop (HIL) node.
+This guide details the **Mobile OS (DisplayOS)** firmware architecture, safe ESP32 wiring, and touchscreen integration for the **2.4-inch Arduino TFT LCD Shield (ILI9341 / SPFD5408, 240x320, 8-Bit Parallel + 4-Wire Resistive Touch)**.
 
 ---
 
-## 1. Hardware Pinout & Wiring
+## 1. Electrical Safety Rules (Read Before Wiring!)
 
-Connect the 2.8" SPI TFT display and navigation button to the ESP32 VSPI hardware bus:
+1. **Power**: Connect Shield `5V` → ESP32 `VIN (5V)` and Shield `GND` → ESP32 `GND`. Measure the shield's `3V3` pin with a multimeter first: if it reads `< 2.8V` (no onboard 3.3V LDO output feeding that rail), connect **ESP32 `3.3V` → Shield `3V3`** so the backlight and `74HC245` buffers get full `3.3V` power. (If `3V3` already reads `3.30V`, leave it disconnected.)
+2. **Write-Only Read Guard (`LCD_RD`)**: Connect Shield `LCD_RD` (`J3` pin 5) directly to **ESP32 `3.3V`**. Holding `LCD_RD` HIGH prevents the display from driving the data bus back toward the ESP32.
+3. **Wi-Fi + ADC1 Rule**: On ESP32 WROOM-32, Wi-Fi disables `ADC2`, and `GPIO 34–39` are input-only. `GPIO 32` (`ADC1_CH4`) and `GPIO 33` (`ADC1_CH5`) are the **only** bidirectional `ADC1` pins and are dedicated to Touch `XM` (`LCD_RS`) and `YP` (`LCD_WR`).
+4. **`microSD` Slot**: Leave `SD_CS`, `SD_DI`, `SD_DO`, and `SD_SCK` (`J1`) disconnected to preserve GPIOs for VirtualLab HIL.
 
-| TFT Display Pin | ESP32 GPIO Pin | Description / Electrical Spec |
-|:---|:---|:---|
-| **VCC** | `3.3V` (or `5V`) | Module power (onboard 3.3V LDO regulator) |
-| **GND** | `GND` | System common ground |
-| **CS** | `GPIO 15` | SPI Chip Select |
-| **RESET (RST)** | `GPIO 4` | Display hardware reset (or tied to ESP32 EN) |
-| **DC / RS** | `GPIO 2` | Data / Command register select |
-| **MOSI / SDI** | `GPIO 23` | Hardware VSPI MOSI (Master Out Slave In) |
-| **SCK / CLK** | `GPIO 18` | Hardware VSPI SCK (Serial Clock up to 40MHz) |
-| **LED / BL** | `GPIO 21` | Backlight LED control (or tied to 3.3V) |
-| **MISO / SDO** | *Not Connected* | Display is write-only |
-| **Push Button** | `GPIO 0 (BOOT)` | Single-click screen switcher (Active LOW to GND) |
+---
+
+## 2. Conflict-Free ESP32 WROOM-32 Wiring Table
+
+### A. 2.4" Parallel TFT Shield & Resistive Touch
+| Shield Header & Pin | Arduino Uno Pin | ESP32 GPIO | Function |
+| :--- | :---: | :---: | :--- |
+| **J4** `5V` | `5V` | **`VIN / 5V`** | Backlight + Onboard 3.3V LDO input |
+| **J4** `GND` | `GND` | **`GND`** | Common ground |
+| **J3** `LCD_RST` | `A4` | **`GPIO 4`** | Hardware Reset |
+| **J3** `LCD_CS` | `A3` | **`GPIO 33`** | Chip Select + **Touch `YP` (`ADC1_CH5`)** |
+| **J3** `LCD_RS` | `A2` | **`GPIO 32`** | Data/Command + **Touch `XM` (`ADC1_CH4`)** |
+| **J3** `LCD_WR` | `A1` | **`GPIO 15`** | Write Strobe *(held HIGH during touch)* |
+| **J3** `LCD_RD` | `A0` | **`3.3V`** | Tied HIGH (write-only bus) |
+| **J1** `LCD_D0` | `D8` | **`GPIO 14`** | Parallel Data Bit 0 + **Touch `XP`** |
+| **J1** `LCD_D1` | `D9` | **`GPIO 27`** | Parallel Data Bit 1 + **Touch `YM`** |
+| **J2** `LCD_D2` | `D2` | **`GPIO 16`** | Parallel Data Bus Bit 2 |
+| **J2** `LCD_D3` | `D3` | **`GPIO 17`** | Parallel Data Bus Bit 3 |
+| **J2** `LCD_D4` | `D4` | **`GPIO 18`** | Parallel Data Bus Bit 4 |
+| **J2** `LCD_D5` | `D5` | **`GPIO 19`** | Parallel Data Bus Bit 5 |
+| **J2** `LCD_D6` | `D6` | **`GPIO 21`** | Parallel Data Bus Bit 6 |
+| **J2** `LCD_D7` | `D7` | **`GPIO 22`** | Parallel Data Bus Bit 7 |
+
+### B. VirtualLab-HIL Sensor & Actuator Pins
+| VirtualLab Pin | ESP32 GPIO | Mode |
+| :--- | :---: | :--- |
+| **`A0`, `A1`, `A2`, `A3`** | `36 (VP)`, `39 (VN)`, `34`, `35` | 12-bit ADC1 Analog Ingress (0–3.3V) |
+| **`D0`, `D1`** | `GPIO 13`, `GPIO 2` | Digital Ingress (Internal Pulldown) |
+| **`DAC0`, `DAC1`** | `GPIO 25`, `GPIO 26` | True 8-bit Analog Egress (0–3.3V) |
+| **`PWM0`, `PWM1`** | `GPIO 5`, `GPIO 23` | High-Speed Hardware LEDC PWM (5 kHz) |
+| **Backup Button** | `GPIO 0 (BOOT)` | Physical single-click tab switcher |
+
+---
+
+## 3. Touchscreen Control & DisplayOS Features
+
+- **Direct Bottom Tab Bar Tapping**: Tap **`[IN]`**, **`[SCOPE]`**, **`[OUT]`**, or **`[SET]`** directly on the bottom dock to jump to any screen.
+- **Horizontal Swipe Navigation**: Swipe left or right across the content area to cycle between screens.
+- **Scope Tap-to-Freeze (`HOLD` / `LIVE`)**: Tap anywhere on the Waveform Studio screen (`SCOPE`) to freeze or resume the live trace capture.
+- **On-Screen Quick Controls (`SET`)**: Tap **`DARK`/`LIGHT`**, **`PORT`/`LAND`**, or **`CALIB`** right on Page 4 (`SYSTEM SETTINGS`).
+- **3-Point Interactive Touch Calibration**:
+  - Trigger from the **`CALIB`** button on the Settings screen or **`🎯 Calibrate 2.4" Touchscreen`** in the Web Settings UI (`http://<ip>/settings`).
+  - Tap the 3 targets as instructed — `DisplayOS` automatically solves axis swap/inversion (`swapXY`, `invX`, `invY`) and saves bounds to non-volatile NVS flash.
+- **Zero Library Config Headaches**: `ParallelTFT.h` and `TouchDriver.h` are vendored directly inside `firmware/VirtualLab_ESP32/` and use standard `Adafruit_GFX` (no `TFT_eSPI` `User_Setup.h` editing required).
 
 > [!TIP]
-> **Noise / Snow Band Fix (`ST7789` vs `ILI9341`)**:
-> If you observe an ~80px band of corrupted static/snow pixels on one edge of the screen, your module uses an **ST7789** controller. In both `VirtualLab_Display_Demo.ino` and `VirtualLab_ESP32.ino`, set:
-> ```cpp
-> #define TFT_DRIVER_TYPE 1  // 1 = ST7789 (Fixes 80px noise band), 0 = ILI9341
-> ```
+> **If Red and Blue Colors Appear Swapped**:
+> Open `firmware/VirtualLab_ESP32/ParallelTFT.h` and change `#define TFT_SWAP_RB 0` to `#define TFT_SWAP_RB 1`.
 
 ---
 

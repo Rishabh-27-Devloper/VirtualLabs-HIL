@@ -1,42 +1,35 @@
 /*
  * ============================================================
  * VirtualLab-HIL — Standalone Deliverable ESP32 Node Firmware
- * With 2.8-inch SPI TFT LCD Mini OS (DisplayOS) & Web Settings
+ * With 2.4" Parallel Touch TFT Shield Mini OS (DisplayOS)
  * ============================================================
  * Hardware:
  *   - ESP32 WROOM-32 / ESP32 DevKit v1
- *   - 2.8" TFT Color LCD (240x320, ST7789 or ILI9341 SPI controller, non-touch)
+ *   - 2.4" TFT LCD Shield (240x320, ILI9341/SPFD5408 8-bit Parallel + 4-Wire Resistive Touch)
  *
- * Deliverable Device Pinout:
- *   [TFT LCD Display]
- *     VCC        -> 3.3V or 5V (Module with onboard 3.3V regulator)
- *     GND        -> GND
- *     CS         -> GPIO 15
- *     RESET      -> GPIO 4 (or tied to ESP32 EN)
- *     DC / RS    -> GPIO 2
- *     MOSI / SDI -> GPIO 23 (Hardware VSPI MOSI)
- *     SCK / CLK  -> GPIO 18 (Hardware VSPI SCK)
- *     LED / BL   -> GPIO 21 (or 3.3V)
- *     SDO / MISO -> Not connected (write-only)
+ * Electrical Safety Rules (Zero Damage Guarantee):
+ *   - Shield 5V  -> ESP32 VIN (5V)    | Shield GND -> ESP32 GND
+ *   - Shield 3V3 -> LEAVE DISCONNECTED (onboard LDO generates 3.3V internally)
+ *   - LCD_RD     -> ESP32 3.3V        (write-only bus; prevents 5V/bus-fight on D0-D7)
+ *
+ * Deliverable Device Pinout (Conflict-Free ESP32 DevKit v1):
+ *   [2.4" Parallel TFT & Resistive Touch Shield]
+ *     LCD_CS      -> GPIO 33  (ADC1_CH5 — Shared with Touch YP, Wi-Fi safe)
+ *     LCD_RST     -> GPIO 4   (or ESP32 EN)
+ *     LCD_RS / DC -> GPIO 32  (ADC1_CH4 — Shared with Touch XM, Wi-Fi safe)
+ *     LCD_WR      -> GPIO 15  (Write Strobe — held HIGH to lock bus during touch)
+ *     LCD_RD      -> 3.3V     (Tied HIGH)
+ *     LCD_D0..D7  -> GPIO 14, 27, 16, 17, 18, 19, 21, 22 (D0=14 Touch XP, D1=27 Touch YM)
  *
  *   [Analog Ingress (ADC1 Channels - 100% safe with Wi-Fi)]
- *     A0 (36 / VP), A1 (39 / VN), A2 (34), A3 (35), A4 (32), A5 (33)
+ *     A0 (36 / VP), A1 (39 / VN), A2 (34), A3 (35)
  *
  *   [Digital Ingress (Internal Pulldown)]
- *     D0 (13), D1 (14), D4 (27), D5 (16), D6 (17)
+ *     D0 (13), D1 (2)
  *
  *   [Actuator Egress]
  *     DAC0 (25), DAC1 (26) -> True 8-bit Continuous Analog Outputs
- *     PWM0 (19), PWM1 (22) -> High-Speed Hardware PWM
- *     D2 (12), D3 (5)      -> Digital GPIO Outputs
- *
- * Web Settings & Mobile OS Features:
- *   - Dynamic Scannable QR Code points to http://<current_ip>/settings
- *   - Physical BOOT button performs instant, clean single-click screen switching
- *   - Live ticking real-time clock (NTP synced)
- *   - Color-coded connection status dot (● LIVE / ● SYNC / ● OFFLINE)
- *   - Interactive Web Settings UI for Theme & Orientation toggling in real time
- *   - Rock-solid DSP impedance analyzer for Pin Auto-Detection (Zero flapping)
+ *     PWM0 (5),  PWM1 (23) -> High-Speed Hardware PWM
  * ============================================================
  */
 
@@ -51,30 +44,32 @@
 #include <esp_arduino_version.h>
 #endif
 
-// ─── TFT Display Configuration (2.8" SPI TFT) ────────────────
+// ─── TFT Display Configuration (2.4" 8-Bit Parallel + Touch) ────────────────
 #define ENABLE_TFT_DISPLAY 1
-
-// Set to 1 if you see a ~80px corrupted / snow band (ST7789 controller):
-#define TFT_DRIVER_TYPE 1
-
-#if TFT_DRIVER_TYPE == 1
-  #define USE_ST7789_DRIVER
-  #include <Adafruit_ST7789.h>
-#else
-  #include <Adafruit_ILI9341.h>
-#endif
 
 #if ENABLE_TFT_DISPLAY
 #include "DisplayOS.h"
-const int TFT_CS   = 15; // Chip Select
-const int TFT_DC   = 2;  // Data / Command
-const int TFT_RST  = 4;  // Reset (-1 if tied to ESP32 EN)
-const int TFT_MOSI = 23; // VSPI MOSI (Hardware SPI)
-const int TFT_SCK  = 18; // VSPI SCK (Hardware SPI)
-const int TFT_LED  = 21; // Backlight control (or tie to 3.3V)
-const int HW_BTN_NAV = 0; // GPIO 0 (Onboard BOOT button, or external tactile button -> GND)
+const int TFT_CS   = 33; // Chip Select        + Touch YP (ADC1_CH5)
+const int TFT_RS   = 32; // Register Select    + Touch XM (ADC1_CH4)
+const int TFT_WR   = 15; // Write Strobe (Idle HIGH locks bus during touch)
+const int TFT_RST  = 4;  // Reset
+const int TFT_D0   = 14; // Shared with Touch XP
+const int TFT_D1   = 27; // Shared with Touch YM
+const int TFT_D2   = 16;
+const int TFT_D3   = 17;
+const int TFT_D4   = 18;
+const int TFT_D5   = 19;
+const int TFT_D6   = 21;
+const int TFT_D7   = 22;
+const int HW_BTN_NAV = 0; // Backup GPIO 0 BOOT button
 const int TFT_ORIENTATION = 0; // 0 = Portrait (240x320), 1 = Landscape (320x240)
-DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
+
+DisplayOS display(
+  TFT_CS, TFT_RS, TFT_WR, TFT_RST,
+  TFT_D0, TFT_D1, TFT_D2, TFT_D3, TFT_D4, TFT_D5, TFT_D6, TFT_D7,
+  -1, // LCD_RD tied to 3.3V
+  TFT_D0, TFT_RS, TFT_CS, TFT_D1 // Touch: XP(D0), XM(RS=32), YP(CS=33), YM(D1)
+);
 
 // Thread-safe command pipeline from Web Server (Core 0) to DisplayOS (Core 1)
 struct DisplayCommand {
@@ -86,9 +81,10 @@ struct DisplayCommand {
   int newScreen;
   bool pendingInvert;
   bool invertColors;
-} displayCmd = { false, true, false, 0, false, 0, false, false };
+  bool pendingCalibrate;
+} displayCmd = { false, true, false, 0, false, 0, false, false, false };
 
-// Clean Single-Click Navigation Push Button Engine (GPIO 0)
+// Clean Single-Click Navigation Push Button Engine (GPIO 0 backup)
 int hwBtnLastReading = HIGH;
 bool hwBtnIsPressed = false;
 unsigned long hwBtnDebounceTime = 0;
@@ -120,22 +116,15 @@ const int HW_ADC0 = 36; // VP (ADC1_CH0)
 const int HW_ADC1 = 39; // VN (ADC1_CH3)
 const int HW_ADC2 = 34; // ADC1_CH6
 const int HW_ADC3 = 35; // ADC1_CH7
-const int HW_ADC4 = 32; // ADC1_CH4
-const int HW_ADC5 = 33; // ADC1_CH5
 
 const int HW_D0   = 13; // GPIO input (pulldown)
-const int HW_D1   = 14; // GPIO input (pulldown)
-const int HW_D4   = 27; // GPIO input (pulldown)
-const int HW_D5   = 16; // GPIO input (pulldown)
-const int HW_D6   = 17; // GPIO input (pulldown)
+const int HW_D1   = 2;  // GPIO input (pulldown)
 
 // Egress (Virtual Canvas -> Physical Actuators)
 const int HW_DAC0 = 25; // True 8-bit DAC1 (0..3.3V)
 const int HW_DAC1 = 26; // True 8-bit DAC2 (0..3.3V)
-const int HW_PWM0 = 19; // LEDC PWM 0
-const int HW_PWM1 = 22; // LEDC PWM 1
-const int HW_D2   = 12; // Digital Output (Status / Actuator)
-const int HW_D3   = 5;  // Digital Output
+const int HW_PWM0 = 5;  // LEDC PWM 0
+const int HW_PWM1 = 23; // LEDC PWM 1
 
 // ─── Configuration & Storage ─────────────────────────────────
 Preferences prefs;
@@ -154,14 +143,13 @@ int    cfg_interval   = 33; // ms (~30 Hz)
 bool isAPMode = false;
 
 struct TelemetryInputs {
-  float a0, a1, a2, a3, a4, a5;
-  int d0, d1, d4, d5, d6;
+  float a0, a1, a2, a3;
+  int d0, d1;
 } latestInputs;
 
 struct ActuatorOutputs {
   float dac0, dac1;
-  int pwm0, pwm1, pwm2, pwm3;
-  int d2, d3, d7;
+  int pwm0, pwm1;
 } latestOutputs;
 
 struct ActiveEgressFlags {
@@ -169,9 +157,7 @@ struct ActiveEgressFlags {
   bool dac1;
   bool pwm0;
   bool pwm1;
-  bool d2;
-  bool d3;
-} activeEgress = { false, false, false, false, false, false };
+} activeEgress = { false, false, false, false };
 
 // ─── Modern Smartphone-Friendly HTML Web Settings Dashboard ───
 const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
@@ -213,7 +199,7 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
     <div id="toast" class="toast">Action updated on physical display!</div>
 
     <!-- 1. LIVE DISPLAY MINI OS CONTROLS -->
-    <div class="sec-title">🖥️ 2.8" TFT Display Mini OS Controls</div>
+    <div class="sec-title">🖥️ 2.4" Parallel Touch Mini OS Controls</div>
     
     <label>Theme Mode</label>
     <div class="btn-grid">
@@ -235,11 +221,12 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
       <button class="btn-ctrl" onclick="setScreen(3)">4. Settings</button>
     </div>
 
-    <label>Display Color Mode (Fix Inverted Panels)</label>
+    <label>Touchscreen & Color Panel Setup</label>
     <div class="btn-grid">
       <button class="btn-ctrl" onclick="setInvert(false)">Standard Colors</button>
       <button class="btn-ctrl" onclick="setInvert(true)">Inverted Colors</button>
     </div>
+    <button class="btn-ctrl" style="width:100%; margin-top:6px; border-color:#f59e0b80; color:#fbbf24;" onclick="startCalib()">🎯 Calibrate 2.4" Touchscreen (3-Point)</button>
 
     <!-- 2. NETWORK & GATEWAY CONFIGURATION -->
     <div class="sec-title">🌐 Wi-Fi & Gateway Settings</div>
@@ -297,6 +284,10 @@ const char HTML_CONFIG_PAGE[] PROGMEM = R"rawliteral(
     async function setInvert(val) {
       const res = await fetch('/api/invert?mode=' + val);
       if (res.ok) showToast('Color mode set to ' + (val ? 'INVERTED' : 'STANDARD') + '!');
+    }
+    async function startCalib() {
+      const res = await fetch('/api/calibrate');
+      if (res.ok) showToast('Touch calibration started — tap the 3 targets on the LCD!');
     }
   </script>
 </body>
@@ -388,6 +379,16 @@ void handleApiInvert() {
   server.send(200, "application/json", "{\"status\":\"ok\",\"invert\":" + String(inv ? "true" : "false") + "}");
 }
 
+void handleApiCalibrate() {
+#if ENABLE_TFT_DISPLAY
+  if (xSemaphoreTake(dataMutex, (TickType_t)100)) {
+    displayCmd.pendingCalibrate = true;
+    xSemaphoreGive(dataMutex);
+  }
+#endif
+  server.send(200, "application/json", "{\"status\":\"ok\",\"calibrating\":true}");
+}
+
 void handleApiStatus() {
   String json = "{";
   json += "\"device_id\":\"" + cfg_deviceId + "\",";
@@ -438,8 +439,8 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
     case WStype_DISCONNECTED:
       Serial.println("[WS] Disconnected from Gateway. Fallback: Zeroing all physical outputs.");
       if (xSemaphoreTake(dataMutex, (TickType_t)10)) {
-        activeEgress = { false, false, false, false, false, false };
-        latestOutputs = { 0.0f, 0.0f, 0, 0, 0, 0, 0, 0, 0 };
+        activeEgress = { false, false, false, false };
+        latestOutputs = { 0.0f, 0.0f, 0, 0 };
         xSemaphoreGive(dataMutex);
       }
       break;
@@ -480,15 +481,6 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             bool hasPwm1 = out.containsKey("PWM1") || out.containsKey("pwm1");
             activeEgress.pwm1 = hasPwm1;
             latestOutputs.pwm1 = hasPwm1 ? (out.containsKey("PWM1") ? (int)out["PWM1"] : (int)out["pwm1"]) : 0;
-
-            // Digital Outputs: D2 & D3 (0 / 1). Fall back to 0 if not active in canvas
-            bool hasD2 = out.containsKey("D2") || out.containsKey("d2");
-            activeEgress.d2 = hasD2;
-            latestOutputs.d2 = hasD2 ? (out.containsKey("D2") ? (int)out["D2"] : (int)out["d2"]) : 0;
-
-            bool hasD3 = out.containsKey("D3") || out.containsKey("d3");
-            activeEgress.d3 = hasD3;
-            latestOutputs.d3 = hasD3 ? (out.containsKey("D3") ? (int)out["D3"] : (int)out["d3"]) : 0;
 
             xSemaphoreGive(dataMutex);
           }
@@ -563,6 +555,7 @@ void TaskNetwork(void * pvParameters) {
   server.on("/api/orientation", handleApiOrientation);
   server.on("/api/screen", handleApiScreen);
   server.on("/api/invert", handleApiInvert);
+  server.on("/api/calibrate", handleApiCalibrate);
   server.on("/api/status", handleApiStatus);
   server.on("/save", HTTP_POST, handleSave);
   server.on("/reset", HTTP_POST, handleReset);
@@ -614,33 +607,28 @@ void TaskNetwork(void * pvParameters) {
       if (webSocket.isConnected() && (now - lastSend >= (unsigned long)cfg_interval)) {
         lastSend = now;
 
-        float a0 = 0, a1 = 0, a2 = 0, a3 = 0, a4 = 0, a5 = 0;
-        int d0 = 0, d1 = 0, d4 = 0, d5 = 0, d6 = 0;
+        float a0 = 0, a1 = 0, a2 = 0, a3 = 0;
+        int d0 = 0, d1 = 0;
 
         if (xSemaphoreTake(dataMutex, (TickType_t)5)) {
           a0 = latestInputs.a0;
           a1 = latestInputs.a1;
           a2 = latestInputs.a2;
           a3 = latestInputs.a3;
-          a4 = latestInputs.a4;
-          a5 = latestInputs.a5;
 
           d0 = latestInputs.d0;
           d1 = latestInputs.d1;
-          d4 = latestInputs.d4;
-          d5 = latestInputs.d5;
-          d6 = latestInputs.d6;
           xSemaphoreGive(dataMutex);
         }
 
-        char jsonBuf[384];
+        char jsonBuf[320];
         int len = snprintf(
           jsonBuf, sizeof(jsonBuf),
-          "{\"device_id\":\"%s\",\"timestamp_ms\":%lu,\"inputs\":{\"A0\":%.2f,\"A1\":%.2f,\"A2\":%.2f,\"A3\":%.2f,\"A4\":%.2f,\"A5\":%.2f,\"D0\":%d,\"D1\":%d,\"D4\":%d,\"D5\":%d,\"D6\":%d}}",
+          "{\"device_id\":\"%s\",\"timestamp_ms\":%lu,\"inputs\":{\"A0\":%.2f,\"A1\":%.2f,\"A2\":%.2f,\"A3\":%.2f,\"D0\":%d,\"D1\":%d}}",
           cfg_deviceId.c_str(),
           now,
-          a0, a1, a2, a3, a4, a5,
-          d0, d1, d4, d5, d6
+          a0, a1, a2, a3,
+          d0, d1
         );
 
         if (len > 0 && len < (int)sizeof(jsonBuf)) {
@@ -657,13 +645,6 @@ void TaskHardware(void * pvParameters) {
   // Digital Input Setup
   pinMode(HW_D0, INPUT_PULLDOWN);
   pinMode(HW_D1, INPUT_PULLDOWN);
-  pinMode(HW_D4, INPUT_PULLDOWN);
-  pinMode(HW_D5, INPUT_PULLDOWN);
-  pinMode(HW_D6, INPUT_PULLDOWN);
-
-  // Digital Output Setup
-  pinMode(HW_D2, OUTPUT);
-  pinMode(HW_D3, OUTPUT);
 
   // High-Speed Hardware PWM Setup (LEDC Channels: 5kHz, 8-bit resolution 0..255)
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
@@ -681,6 +662,7 @@ void TaskHardware(void * pvParameters) {
 #endif
 
   unsigned long lastDisplayTick = 0;
+  unsigned long lastTouchTick = 0;
 
   for (;;) {
 #if ENABLE_TFT_DISPLAY
@@ -702,56 +684,76 @@ void TaskHardware(void * pvParameters) {
         displayCmd.pendingInvert = false;
         display.setDisplayInversion(displayCmd.invertColors);
       }
+      if (displayCmd.pendingCalibrate) {
+        displayCmd.pendingCalibrate = false;
+        display.startTouchCalibration();
+      }
       xSemaphoreGive(dataMutex);
     }
 
-    // 2. Service single-click hardware navigation button
+    // 2. Service 4-Wire Resistive TouchScreen (50 Hz) & Backup BOOT Button
+    unsigned long touchNow = millis();
+    if (touchNow - lastTouchTick >= 20) {
+      lastTouchTick = touchNow;
+      display.pollTouch();
+
+      if (display.consumeSettingsChanged()) {
+        if (xSemaphoreTake(dataMutex, (TickType_t)20)) {
+          prefs.begin("hil_cfg", false);
+          prefs.putBool("theme_dark", display.getThemeMode());
+          prefs.putInt("rotation", display.isLandscape() ? 1 : 0);
+          prefs.end();
+          xSemaphoreGive(dataMutex);
+        }
+      }
+      if (display.consumeCalibrationUpdated()) {
+        TouchCalibration cal = display.getTouch()->getCalibration();
+        if (xSemaphoreTake(dataMutex, (TickType_t)20)) {
+          prefs.begin("hil_cfg", false);
+          prefs.putBool("ts_cal_ok", true);
+          prefs.putInt("ts_minA", cal.minA);
+          prefs.putInt("ts_maxA", cal.maxA);
+          prefs.putInt("ts_minB", cal.minB);
+          prefs.putInt("ts_maxB", cal.maxB);
+          prefs.putBool("ts_swap", cal.swapXY);
+          prefs.putBool("ts_invX", cal.invX);
+          prefs.putBool("ts_invY", cal.invY);
+          prefs.end();
+          xSemaphoreGive(dataMutex);
+        }
+      }
+    }
     handleHardwareNavButton();
 #endif
 
-    // 3. Read Analog ADC Inputs (12-bit: 0..4095 -> 0..3.3V)
+    // 3. Read Analog ADC1 Inputs (12-bit: 0..4095 -> 0..3.3V, 100% Wi-Fi safe)
     float v0 = (analogRead(HW_ADC0) / 4095.0f) * 3.3f;
     float v1 = (analogRead(HW_ADC1) / 4095.0f) * 3.3f;
     float v2 = (analogRead(HW_ADC2) / 4095.0f) * 3.3f;
     float v3 = (analogRead(HW_ADC3) / 4095.0f) * 3.3f;
-    float v4 = (analogRead(HW_ADC4) / 4095.0f) * 3.3f;
-    float v5 = (analogRead(HW_ADC5) / 4095.0f) * 3.3f;
 
     // Read Digital Inputs
     int d0 = digitalRead(HW_D0);
     int d1 = digitalRead(HW_D1);
-    int d4 = digitalRead(HW_D4);
-    int d5 = digitalRead(HW_D5);
-    int d6 = digitalRead(HW_D6);
 
     float curDac0 = 0.0f, curDac1 = 0.0f;
     int curPwm0 = 0, curPwm1 = 0;
-    int curD2 = 0, curD3 = 0;
-    ActiveEgressFlags curActiveEgress = { false, false, false, false, false, false };
+    ActiveEgressFlags curActiveEgress = { false, false, false, false };
 
     if (xSemaphoreTake(dataMutex, (TickType_t)5)) {
       latestInputs.a0 = v0;
       latestInputs.a1 = v1;
       latestInputs.a2 = v2;
       latestInputs.a3 = v3;
-      latestInputs.a4 = v4;
-      latestInputs.a5 = v5;
 
       latestInputs.d0 = d0;
       latestInputs.d1 = d1;
-      latestInputs.d4 = d4;
-      latestInputs.d5 = d5;
-      latestInputs.d6 = d6;
 
       // 4. Actuate Hardware Outputs
       int dacVal0 = constrain((int)((latestOutputs.dac0 / 3.3f) * 255.0f), 0, 255);
       int dacVal1 = constrain((int)((latestOutputs.dac1 / 3.3f) * 255.0f), 0, 255);
       dacWrite(HW_DAC0, dacVal0);
       dacWrite(HW_DAC1, dacVal1);
-
-      // Digital Outputs
-      digitalWrite(HW_D2, latestOutputs.d2 > 0 ? HIGH : LOW);
-      digitalWrite(HW_D3, latestOutputs.d3 > 0 ? HIGH : LOW);
 
       // Hardware PWM (LEDC): map duty cycle (0..100% or 0..255) to 8-bit register
       int p0 = latestOutputs.pwm0;
@@ -771,8 +773,6 @@ void TaskHardware(void * pvParameters) {
       curDac1 = latestOutputs.dac1;
       curPwm0 = latestOutputs.pwm0;
       curPwm1 = latestOutputs.pwm1;
-      curD2 = latestOutputs.d2;
-      curD3 = latestOutputs.d3;
       curActiveEgress = activeEgress;
 
       xSemaphoreGive(dataMutex);
@@ -784,7 +784,7 @@ void TaskHardware(void * pvParameters) {
       const char* name;
       float val;
     };
-    ActivePinTrace activePins[6];
+    ActivePinTrace activePins[4];
     int activePinCount = 0;
 
     if (curActiveEgress.dac0) {
@@ -795,17 +795,11 @@ void TaskHardware(void * pvParameters) {
     }
     if (curActiveEgress.pwm0) {
       float pwm0V = (curPwm0 <= 100 && curPwm0 >= 0) ? (curPwm0 / 100.0f) * 3.3f : (curPwm0 / 255.0f) * 3.3f;
-      activePins[activePinCount++] = { "PWM0 (19)", pwm0V };
+      activePins[activePinCount++] = { "PWM0 (5)", pwm0V };
     }
     if (curActiveEgress.pwm1) {
       float pwm1V = (curPwm1 <= 100 && curPwm1 >= 0) ? (curPwm1 / 100.0f) * 3.3f : (curPwm1 / 255.0f) * 3.3f;
-      activePins[activePinCount++] = { "PWM1 (22)", pwm1V };
-    }
-    if (curActiveEgress.d2) {
-      activePins[activePinCount++] = { "D2 (12)", (curD2 > 0) ? 3.3f : 0.0f };
-    }
-    if (curActiveEgress.d3) {
-      activePins[activePinCount++] = { "D3 (5)", (curD3 > 0) ? 3.3f : 0.0f };
+      activePins[activePinCount++] = { "PWM1 (23)", pwm1V };
     }
 
     if (activePinCount == 0) {
@@ -813,27 +807,25 @@ void TaskHardware(void * pvParameters) {
       display.setActiveScopePins("A0 (VP)", v0);
       display.feedScopeSample(v0);
     } else if (activePinCount == 1) {
-      // Exactly one active output pin
       display.setActiveScopePins(activePins[0].name, activePins[0].val);
       display.feedScopeSample(activePins[0].val);
     } else {
-      // Dual-trace: Plot top two active output pins (at max two values)
       display.setActiveScopePins(activePins[0].name, activePins[0].val, activePins[1].name, activePins[1].val);
       display.feedScopeSample(activePins[0].val, activePins[1].val);
     }
 
     // Feed raw voltages into rock-solid auto-detection DSP engine
-    display.feedInputDiagnostics(v0, v1, v2, v3, v4, v5, d0, d1, d4, d5, d6);
+    display.feedInputDiagnostics(v0, v1, v2, v3, d0, d1);
 
     // Update DisplayOS screen at smooth 20 FPS (every 50 ms)
     unsigned long now = millis();
     if (now - lastDisplayTick >= 50) {
       lastDisplayTick = now;
-      float aArr[6] = { v0, v1, v2, v3, v4, v5 };
-      int dArr[5] = { d0, d1, d4, d5, d6 };
+      float aArr[4] = { v0, v1, v2, v3 };
+      int dArr[2] = { d0, d1 };
       float dacArr[2] = { curDac0, curDac1 };
       int pwmArr[4] = { curPwm0, curPwm1, 0, 0 };
-      int dOutArr[3] = { curD2, curD3, 0 };
+      int dOutArr[3] = { 0, 0, 0 };
 
       const char* activeSSID = isAPMode ? "VirtualLab-ESP32-Setup" : cfg_ssid.c_str();
       String activeIPStr = isAPMode ? WiFi.softAPIP().toString() : WiFi.localIP().toString();
@@ -863,8 +855,27 @@ void setup() {
   dataMutex = xSemaphoreCreateMutex();
 
 #if ENABLE_TFT_DISPLAY
-  // Initialize 2.8" SPI DisplayOS in Portrait or Landscape
+  // Load persisted touch calibration from Flash NVS before tasks start
+  prefs.begin("hil_cfg", true);
+  if (prefs.getBool("ts_cal_ok", false)) {
+    TouchCalibration cal;
+    cal.minA   = prefs.getInt("ts_minA", 350);
+    cal.maxA   = prefs.getInt("ts_maxA", 3750);
+    cal.minB   = prefs.getInt("ts_minB", 350);
+    cal.maxB   = prefs.getInt("ts_maxB", 3750);
+    cal.swapXY = prefs.getBool("ts_swap", false);
+    cal.invX   = prefs.getBool("ts_invX", false);
+    cal.invY   = prefs.getBool("ts_invY", true);
+    display.getTouch()->setCalibration(cal);
+  }
+  prefs.end();
+
+  // Initialize 2.4" Parallel Touch DisplayOS
   display.begin(TFT_ORIENTATION);
+
+  // Auto-detect which D0..D7 pins pair with RS (32) and WR (33) for Touch
+  const int busDataPins[8] = { TFT_D0, TFT_D1, TFT_D2, TFT_D3, TFT_D4, TFT_D5, TFT_D6, TFT_D7 };
+  display.getTouch()->autoDetectTouchPins(busDataPins);
 #endif
 
   // Create Core 0 Task (Network, Web Server & WebSocket TLS Client)

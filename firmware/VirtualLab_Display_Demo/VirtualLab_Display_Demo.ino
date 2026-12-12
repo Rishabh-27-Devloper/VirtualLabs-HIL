@@ -1,270 +1,292 @@
 /*
  * ==============================================================================
- * VirtualLab-HIL — Standalone 2.8" SPI TFT LCD Simulation & Test Sketch
+ * VirtualLab-HIL — Standalone 2.4" Parallel Touch TFT Demo & Control Sketch
  * ==============================================================================
- * Model:       2.8-inch TFT LCD (240x320 resolution, non-touch)
- * Controller:  ST7789 or ILI9341 SPI Interface
- * Micro:       ESP32-WROOM-32 / NodeMCU-32S / ESP32 DevKit
+ * Hardware:    2.4" Arduino TFT LCD Shield (240x320, ILI9341 / SPFD5408)
+ *              with 8-bit Parallel Interface + 4-Wire Resistive Touchscreen
+ * Micro:       ESP32-WROOM-32 / NodeMCU-32S / ESP32 DevKit v1
  *
  * PURPOSE:
- *   This is a 100% standalone dummy test sketch designed to immediately test and
- *   verify your physical TFT display before wiring the full hardware circuit.
+ *   Standalone test & demo script to immediately verify your 2.4" parallel LCD
+ *   and resistive touchscreen controls before running full Wi-Fi/HIL firmware:
  *   - NO Wi-Fi connection required
- *   - NO WebSocket server or internet required
- *   - NO external circuit components or breadboard sensors required
- *
- * WHAT IT DEMONSTRATES:
- *   1. Splash Boot Screen with glowing lab badge and progress indicator
- *   2. 6 Smartphone-Grade Industrial Lab Dashboards:
- *      - Page 0: Multi-Channel Telemetry (ADC voltages, Digital I/O, Actuators)
- *      - Page 1: Waveform Studio (10Hz sine wave trace & mini oscilloscope)
- *      - Page 2: Smart Pin Auto-Detection Map (Active, VCC, GND, Open Floating)
- *      - Page 3: Analog Actuator Gauges (Live dual dials & PWM spectrum meters)
- *      - Page 4: System Telemetry & Diagnostics (Uptime, Free SRAM Heap, Cores)
- *      - Page 5: Mobile Web Settings & Dynamic Scannable QR Code
- *   3. Simple, Instant Push Button Navigation:
- *      - Single-click GPIO 0 (BOOT button) immediately advances to next screen
- *      - NO annoying popup toast banners on button press
- *      - Settings (Dark/Light mode, Orientation) are configured via Web Settings
- *   4. Live ticking clock / uptime in status bar
- *   5. Connection status indicator dot (● LIVE / ● SYNC / ● OFFLINE)
- *   6. Rock-solid Pin Auto-Detection DSP (Zero flapping or bouncing)
+ *   - NO WebSocket server or breadboard sensors required
+ *   - Full touch navigation, swipe gestures, Scope HOLD, and 3-point Calibration
  *
  * ==============================================================================
- * HARDWARE WIRING GUIDE (ESP32 VSPI Hardware Bus & Push Button):
+ * SAFE HARDWARE WIRING GUIDE (ESP32 DevKit v1 -> 2.4" TFT LCD Shield):
  * ==============================================================================
- *   TFT Pin Name     ESP32 Pin     Description / Function
+ *   Shield Pin      ESP32 Pin       Function / Safety Note
  *   ----------------------------------------------------------------------------
- *   VCC              3.3V (or 5V)  Module Power (3.3V recommended)
- *   GND              GND           Common Ground
- *   CS               GPIO 15       SPI Chip Select
- *   RESET (RST)      GPIO 4        Display Reset (or tie to ESP32 EN)
- *   DC / RS          GPIO 2        Data / Command Selection
- *   SDI / MOSI       GPIO 23       Hardware VSPI MOSI (Master Out Slave In)
- *   SCK / CLK        GPIO 18       Hardware VSPI SCK (Serial Clock)
- *   LED / BL         GPIO 21       Backlight Control (or tie directly to 3.3V)
- *   SDO / MISO       Not Connected Display is write-only
+ *   5V              VIN (5V)        Backlight + Shield power
+ *   GND             GND             Common Ground
+ *   3V3             3.3V            Powers LCD / 74HC245 / Backlight if <2.8V unloaded
+ *   LCD_RD  (J3)    GPIO 2 (or 3.3V) Chip ID read (or tied HIGH)
+ *   LCD_RST (J3)    GPIO 4          Hardware Reset (or tie to ESP32 EN)
+ *   LCD_CS  (J3)    GPIO 33         Chip Select + Touch YP (ADC1_CH5, Wi-Fi safe)
+ *   LCD_RS  (J3)    GPIO 32         Data/Command + Touch XM (ADC1_CH4, Wi-Fi safe)
+ *   LCD_WR  (J3)    GPIO 15         Write Strobe (Held HIGH to lock bus during touch)
+ *   LCD_D0  (J1)    GPIO 14         Parallel Data Bus Bit 0 (+ Touch XP)
+ *   LCD_D1  (J1)    GPIO 27         Parallel Data Bus Bit 1 (+ Touch YM)
+ *   LCD_D2  (J2)    GPIO 16         Parallel Data Bus Bit 2
+ *   LCD_D3  (J2)    GPIO 17         Parallel Data Bus Bit 3
+ *   LCD_D4  (J2)    GPIO 18         Parallel Data Bus Bit 4
+ *   LCD_D5  (J2)    GPIO 19         Parallel Data Bus Bit 5
+ *   LCD_D6  (J2)    GPIO 21         Parallel Data Bus Bit 6
+ *   LCD_D7  (J2)    GPIO 22         Parallel Data Bus Bit 7
  *   ----------------------------------------------------------------------------
- *   Push Button      GPIO 0 (BOOT) Press to switch to next screen.
- *                                  (Works with onboard BOOT button or external button -> GND)
+ *   microSD (J1)    UNCONNECTED     Leave SD_CS/DI/DO/SCK disconnected
+ *   BOOT Button     GPIO 0          Optional backup hardware page switcher
+ * ==============================================================================
+ *
+ * TOUCHSCREEN CONTROLS:
+ *   1. Tap Bottom Tabs [IN], [SCOPE], [OUT], [SET] to jump straight to any page.
+ *   2. Swipe Left / Right across the screen to flip between dashboards.
+ *   3. On [SCOPE]: Tap the waveform area to toggle HOLD / LIVE freeze.
+ *   4. On [SET]:   Tap [LIGHT/DARK], [PORT/LAND], or [CALIB] (3-point wizard).
+ *   5. Calibration & Theme persist to NVS Flash (shared with VirtualLab_ESP32).
  * ==============================================================================
  */
 
-// ─── Display Driver Controller Selection ─────────────────────────────────────
-// 0 = ILI9341 (Standard legacy controller)
-// 1 = ST7789  (Fixes the 80px corrupted noise band on modern 2.8" SPI panels!)
-#define TFT_DRIVER_TYPE 1
+// Set to 0 = Auto-detect (requires LCD_RD -> GPIO 2)
+// Set to 1 = Force ILI9341 / ST7789 (0x2A/0x2B/0x2C)
+// Set to 2 = Force SPFD5408 / ILI9325 (if screen stays solid white on mode 0/1!)
+#define TFT_FORCE_FAMILY 0
 
-#if TFT_DRIVER_TYPE == 1
-  #define USE_ST7789_DRIVER
-  #include <Adafruit_ST7789.h>
-#else
-  #include <Adafruit_ILI9341.h>
-#endif
+#include <Preferences.h>
 #include "DisplayOS.h"
 
-// ─── TFT Hardware Pinout Configuration ────────────────────────────────────────
-#define TFT_CS    15  // Chip Select
-#define TFT_DC     2  // Data/Command (RS)
-#define TFT_RST    4  // Reset (-1 if hardwired to ESP32 EN pin)
-#define TFT_LED   21  // Backlight LED (or hardwired to 3.3V)
+// ─── Parallel TFT & Touch Pin Configuration ───────────────────────────────────
+#define TFT_CS    33  // ADC1_CH5 (Shared with Touch YP)
+#define TFT_RS    32  // ADC1_CH4 (Shared with Touch XM)
+#define TFT_WR    15  // Write Strobe (Idle HIGH locks bus while CS scans touch)
+#define TFT_RST    4
+#define TFT_RD    -1  // -1 if tied to 3.3V; set to 2 and wire LCD_RD -> GPIO 2 for chip ID read!
 
-// ─── Display Orientation Setting ──────────────────────────────────────────────
-// 0 = Portrait (240x320)  — Native Vertical / Handheld Instrument [DEFAULT]
-// 1 = Landscape (320x240) — Horizontal Benchtop View (Full wide 2.8" display)
-#define TFT_ORIENTATION 0
+#define TFT_D0    14  // Shared with Touch XP
+#define TFT_D1    27  // Shared with Touch YM
+#define TFT_D2    16
+#define TFT_D3    17
+#define TFT_D4    18
+#define TFT_D5    19
+#define TFT_D6    21
+#define TFT_D7    22
 
-// ─── Push Button Screen Navigation Configuration ──────────────────────────────
-// GPIO 0 connects to the onboard "BOOT" button present on almost every ESP32 board.
-#define PIN_BUTTON_NAV 0
+#define TFT_ORIENTATION    0  // 0 = Portrait (240x320), 1 = Landscape (320x240)
+#define PIN_BUTTON_NAV     0  // Onboard ESP32 BOOT button (backup switcher)
+#define DEBUG_TOUCH_SERIAL 1  // 1 = Print raw touch & screen events to Serial Monitor
 
-// Instantiate DisplayOS Engine
-DisplayOS display(TFT_CS, TFT_DC, TFT_RST, TFT_LED);
+DisplayOS display(
+  TFT_CS, TFT_RS, TFT_WR, TFT_RST,
+  TFT_D0, TFT_D1, TFT_D2, TFT_D3, TFT_D4, TFT_D5, TFT_D6, TFT_D7,
+  TFT_RD,
+  TFT_D0, TFT_RS, TFT_CS, TFT_D1 // Touch: XP(D0), XM(RS=32), YP(CS=33), YM(D1)
+);
 
-// ─── Clean, Instant Single-Click Navigation Button Engine ─────────────────────
-// Single Click: Advance to next screen immediately without delays or gestures.
+Preferences prefs;
+
+// ─── Backup Single-Click Navigation Button (GPIO 0) ───────────────────────────
 int btnLastState = HIGH;
 bool buttonIsPressed = false;
 unsigned long lastDebounceTime = 0;
 const unsigned long DEBOUNCE_DELAY_MS = 40;
 
-void setupNavButton() {
-  pinMode(PIN_BUTTON_NAV, INPUT_PULLUP);
-}
-
 void handleNavButton() {
   int reading = digitalRead(PIN_BUTTON_NAV);
-
   if (reading != btnLastState) {
     lastDebounceTime = millis();
     btnLastState = reading;
   }
-
   if ((millis() - lastDebounceTime) > DEBOUNCE_DELAY_MS) {
-    // Active LOW when button is pressed down
     if (reading == LOW && !buttonIsPressed) {
       buttonIsPressed = true;
       display.nextScreen();
-      Serial.printf("[BUTTON] Clicked -> Switched to Screen %d/4\n", display.getScreen() + 1);
+      Serial.printf("[BUTTON] Switched to Screen %d/4\n", display.getScreen() + 1);
     } else if (reading == HIGH && buttonIsPressed) {
       buttonIsPressed = false;
     }
   }
 }
 
-// ─── Simulation State & Synthetic Data Generators ─────────────────────────────
-float aChannels[6] = { 1.65f, 3.30f, 0.00f, 1.50f, 1.42f, 0.85f };
-int   dChannels[5] = { 0, 1, 0, 1, 0 };
-float dacValues[2] = { 1.65f, 2.10f };
-int   pwmValues[4] = { 75, 45, 90, 20 };
-int   dOutValues[3] = { 1, 0, 1 };
+// ─── Synthetic Signal Generators (4 ADC1 + 2 Digital + 2 DAC + 2 PWM) ──────────
+float aChannels[4]  = { 1.65f, 3.30f, 0.00f, 1.50f };
+int   dChannels[2]  = { 0, 1 };
+float dacValues[2]  = { 1.65f, 2.10f };
+int   pwmValues[4]  = { 75, 45, 0, 0 };
+int   dOutValues[3] = { 0, 0, 0 };
 
-// Timing Controllers
 unsigned long lastScopeSampleMicros = 0;
-const unsigned long SCOPE_SAMPLE_INTERVAL_US = 5000; // 5ms = 200 Hz sampling
+const unsigned long SCOPE_SAMPLE_INTERVAL_US = 5000; // 200 Hz sampling
+
+unsigned long lastTouchPollMillis = 0;
+const unsigned long TOUCH_POLL_INTERVAL_MS = 20;   // 50 Hz touch polling
 
 unsigned long lastTickMillis = 0;
-const unsigned long TICK_INTERVAL_MS = 50;           // 50ms = 20 FPS UI refresh
+const unsigned long TICK_INTERVAL_MS = 50;         // 20 FPS UI refresh
+
+int lastLoggedScreen = -1;
 
 // ==============================================================================
-// SETUP: Hardware Init & Serial Telemetry
+// SETUP
 // ==============================================================================
 void setup() {
   Serial.begin(115200);
-  delay(500);
+  delay(400);
 
   Serial.println();
   Serial.println(F("======================================================"));
-  Serial.println(F("   VirtualLab-HIL — 2.8\" TFT Smartphone DisplayOS    "));
+  Serial.println(F("  VirtualLab-HIL — 2.4\" Parallel Touch Screen Demo   "));
   Serial.println(F("======================================================"));
-  Serial.println(F("TFT Pinout Configured:"));
-  Serial.printf ("  TFT_CS:   GPIO %d\n", TFT_CS);
-  Serial.printf ("  TFT_DC:   GPIO %d\n", TFT_DC);
-  Serial.printf ("  TFT_RST:  GPIO %d\n", TFT_RST);
-  Serial.printf ("  TFT_LED:  GPIO %d\n", TFT_LED);
-  Serial.println(F("  TFT_MOSI: GPIO 23 (Hardware VSPI)"));
-  Serial.println(F("  TFT_SCK:  GPIO 18 (Hardware VSPI)"));
-  Serial.println(F("------------------------------------------------------"));
-  Serial.println(F("Booting DisplayOS Graphic Engine..."));
 
-  // Configure Push Button Navigation
-  setupNavButton();
+  pinMode(PIN_BUTTON_NAV, INPUT_PULLUP);
 
-  // Initialize DisplayOS (Starts SPI, clears screen, renders splash screen)
-  display.begin(TFT_ORIENTATION);
+  // Load saved Touch Calibration & Theme/Orientation from NVS Flash
+  prefs.begin("hil_cfg", true);
+  bool savedDark = prefs.getBool("theme_dark", true);
+  int savedRot   = prefs.getInt("rotation", TFT_ORIENTATION);
+  if (prefs.getBool("ts_cal_ok", false)) {
+    TouchCalibration cal;
+    cal.minA   = prefs.getInt("ts_minA", 350);
+    cal.maxA   = prefs.getInt("ts_maxA", 3750);
+    cal.minB   = prefs.getInt("ts_minB", 350);
+    cal.maxB   = prefs.getInt("ts_maxB", 3750);
+    cal.swapXY = prefs.getBool("ts_swap", false);
+    cal.invX   = prefs.getBool("ts_invX", false);
+    cal.invY   = prefs.getBool("ts_invY", true);
+    display.getTouch()->setCalibration(cal);
+    Serial.printf("[TOUCH] Loaded Flash Calibration: A[%d..%d] B[%d..%d] swap=%d invX=%d invY=%d\n",
+                  cal.minA, cal.maxA, cal.minB, cal.maxB, cal.swapXY, cal.invX, cal.invY);
+  } else {
+    Serial.println(F("[TOUCH] Using default calibration. Open SET -> CALIB to calibrate."));
+  }
+  prefs.end();
 
-  Serial.println(F("DisplayOS Initialized successfully!"));
-  Serial.printf ("Display Mode: %s\n", (TFT_ORIENTATION == 1 || TFT_ORIENTATION == 3) ? "LANDSCAPE (320x240)" : "PORTRAIT (240x320)");
-  Serial.printf ("Active Theme: %s\n", display.getThemeMode() ? "DARK MODE" : "LIGHT MODE");
-  Serial.println(F("------------------------------------------------------"));
-  Serial.println(F("Single-Click Button Navigation:"));
-  Serial.println(F("  - Press GPIO 0 (BOOT) to switch to the next screen."));
-  Serial.println(F("  - Theme and orientation are controlled via the Web Settings UI."));
-  Serial.println(F("------------------------------------------------------"));
-  Serial.println(F("4 Interactive Modern Dashboard Screens:"));
-  Serial.println(F("  [0] Sensor Ingress (Active ADC Pins Only, Max 2 + All Digitals)"));
-  Serial.println(F("  [1] Waveform Studio (Mini Oscilloscope Dual-Trace: DAC0 & PWM0)"));
-  Serial.println(F("  [2] Actuators & Dials (Dual DAC Dials & PWM Spectrum Meters)"));
-  Serial.println(F("  [3] Mobile Web Settings & Dynamic QR Code (Uptime & SRAM Heap)"));
-  Serial.println(F("======================================================"));
+  // Initialize DisplayOS
+  display.applyTheme(savedDark);
+  display.begin(savedRot);
+  lastLoggedScreen = display.getScreen();
+
+  // Auto-detect which D0..D7 pins share the 4-wire resistive touch plates with RS & WR
+  const int busDataPins[8] = { TFT_D0, TFT_D1, TFT_D2, TFT_D3, TFT_D4, TFT_D5, TFT_D6, TFT_D7 };
+  display.getTouch()->autoDetectTouchPins(busDataPins);
+
+  Serial.println(F("[OK] Parallel DisplayOS + Touch Ready!"));
+  Serial.println(F("  - Tap tabs [IN] [SCOPE] [OUT] [SET] at bottom"));
+  Serial.println(F("  - Swipe Left/Right to change screens"));
+  Serial.println(F("  - Tap [SCOPE] graph to toggle HOLD / LIVE"));
+  Serial.println(F("  - On [SET], tap LIGHT/DARK, PORT/LAND, or CALIB"));
 }
 
 // ==============================================================================
-// LOOP: Real-Time Signal Synthesis & Zero-Flicker Screen Refresh
+// LOOP
 // ==============================================================================
 void loop() {
-  // Service Navigation Push Button (Single Click = Switch Screen)
   handleNavButton();
 
   unsigned long nowMillis = millis();
   unsigned long nowMicros = micros();
-  float t = nowMillis / 1000.0f; // Current simulation time in seconds
+  float t = nowMillis / 1000.0f;
 
-  // ─── 1. High-Speed Oscilloscope Waveform Generator (200 Hz) ────────────────
+  // 1. Poll Resistive Touchscreen at 50 Hz (always restores TFT bus pins safely)
+  if (nowMillis - lastTouchPollMillis >= TOUCH_POLL_INTERVAL_MS) {
+    lastTouchPollMillis = nowMillis;
+    display.pollTouch();
+
+    if (display.getScreen() != lastLoggedScreen) {
+      lastLoggedScreen = display.getScreen();
+      Serial.printf("[SCREEN] Active Tab -> %d/4\n", lastLoggedScreen + 1);
+    }
+
+    if (display.consumeSettingsChanged()) {
+      prefs.begin("hil_cfg", false);
+      prefs.putBool("theme_dark", display.getThemeMode());
+      prefs.putInt("rotation", display.isLandscape() ? 1 : 0);
+      prefs.end();
+      Serial.printf("[SETTINGS] Saved Theme=%s, Orientation=%s\n",
+                    display.getThemeMode() ? "DARK" : "LIGHT",
+                    display.isLandscape() ? "LANDSCAPE" : "PORTRAIT");
+    }
+
+    if (display.consumeCalibrationUpdated()) {
+      TouchCalibration cal = display.getTouch()->getCalibration();
+      prefs.begin("hil_cfg", false);
+      prefs.putBool("ts_cal_ok", true);
+      prefs.putInt("ts_minA", cal.minA);
+      prefs.putInt("ts_maxA", cal.maxA);
+      prefs.putInt("ts_minB", cal.minB);
+      prefs.putInt("ts_maxB", cal.maxB);
+      prefs.putBool("ts_swap", cal.swapXY);
+      prefs.putBool("ts_invX", cal.invX);
+      prefs.putBool("ts_invY", cal.invY);
+      prefs.end();
+      Serial.printf("[TOUCH] Saved New Calibration: A[%d..%d] B[%d..%d] swap=%d invX=%d invY=%d\n",
+                    cal.minA, cal.maxA, cal.minB, cal.maxB, cal.swapXY, cal.invX, cal.invY);
+    }
+
+#if DEBUG_TOUCH_SERIAL
+    // Optional non-intrusive debug print once per second if someone holds screen
+    static unsigned long lastRawPrint = 0;
+    if (!display.isCalibratingActive() && nowMillis - lastRawPrint > 400) {
+      int rA = 0, rB = 0, rZ = 0;
+      if (display.getTouch()->readRaw(rA, rB, rZ)) {
+        lastRawPrint = nowMillis;
+        int sx = 0, sy = 0;
+        display.getTouch()->mapRawToScreen(rA, rB, display.isLandscape() ? 1 : 0,
+                                           display.isLandscape() ? 320 : 240,
+                                           display.isLandscape() ? 240 : 320, sx, sy);
+        Serial.printf("[TOUCH RAW] A=%d B=%d Z=%d -> Screen(%d, %d)\n", rA, rB, rZ, sx, sy);
+      }
+    }
+#endif
+  }
+
+  // 2. High-Speed Synthetic Waveform Feed (200 Hz)
   if (nowMicros - lastScopeSampleMicros >= SCOPE_SAMPLE_INTERVAL_US) {
     lastScopeSampleMicros = nowMicros;
 
-    // Dual-Trace Active Output Simulation:
-    // Ch 1: DAC0 (10 Hz Sine Wave: 0.20V .. 3.10V)
     float sineScope = 1.65f + 1.45f * sinf(2.0f * PI * 10.0f * t);
-    // Ch 2: PWM0 (5 Hz Sawtooth: 0.50V .. 2.80V)
-    float sawScope = 0.50f + 2.30f * fmodf(t * 5.0f, 1.0f);
+    float sawScope  = 0.50f + 2.30f * fmodf(t * 5.0f, 1.0f);
 
-    display.setActiveScopePins("DAC0 (25)", sineScope, "PWM0 (19)", sawScope);
+    display.setActiveScopePins("DAC0 (25)", sineScope, "PWM0 (5)", sawScope);
     display.feedScopeSample(sineScope, sawScope);
   }
 
-  // ─── 2. Multi-Channel Signal Synthesis (Analog, Digital, Actuators) ─────────
-  // A0: Active 10 Hz AC signal fluctuating between 0.45V and 2.85V -> PIN_STATE_ACTIVE
-  aChannels[0] = 1.65f + 1.20f * sinf(2.0f * PI * 10.0f * t);
+  // 3. Multi-Channel Synthetic Telemetry (A0-A3, D0-D1, DAC0-1, PWM0-1)
+  aChannels[0] = 1.65f + 1.20f * sinf(2.0f * PI * 10.0f * t); // Active 10 Hz sine
+  aChannels[1] = 3.30f;                                        // Constant 3.3V rail
+  aChannels[2] = 0.00f;                                        // Constant 0.0V GND
+  float tri = fmodf(t * 0.4f, 1.0f);
+  if (tri > 0.5f) tri = 1.0f - tri;
+  aChannels[3] = 0.4f + (tri * 2.0f * 2.5f);                   // Active triangle ramp
 
-  // A1: Hardwired 3.3V Power Rail -> PIN_STATE_VCC
-  aChannels[1] = 3.30f;
+  dChannels[0] = ((int)t % 2 == 0) ? 1 : 0;
+  dChannels[1] = ((int)(t * 0.5f) % 2 == 0) ? 1 : 0;
 
-  // A2: Hardwired Ground 0.0V -> PIN_STATE_GND
-  aChannels[2] = 0.00f;
+  dacValues[0] = 1.65f + 1.40f * sinf(2.0f * PI * 0.25f * t);
+  dacValues[1] = 2.10f + 0.90f * cosf(2.0f * PI * 0.15f * t);
 
-  // A3: Simulating a moving potentiometer dial (triangle wave 0.4V .. 2.9V) -> PIN_STATE_ACTIVE
-  float triangleWave = fmodf(t * 0.4f, 1.0f);
-  if (triangleWave > 0.5f) triangleWave = 1.0f - triangleWave;
-  aChannels[3] = 0.4f + (triangleWave * 2.0f * 2.5f);
-
-  // A4: High-impedance floating antenna noise (~1.42V with micro 0.04V fluctuations) -> stays solid PIN_STATE_OPEN
-  aChannels[4] = 1.42f + 0.04f * sinf(t * 7.3f);
-
-  // A5: Disconnected floating pin with small ambient 50Hz hum -> stays solid PIN_STATE_OPEN
-  aChannels[5] = 0.85f + 0.05f * sinf(2.0f * PI * 50.0f * t);
-
-  // Digital Inputs: Toggling periodically to demonstrate live logic level detection
-  dChannels[0] = ((int)t % 2 == 0) ? 1 : 0;          // Toggles every 1s
-  dChannels[1] = ((int)(t * 0.5f) % 2 == 0) ? 1 : 0; // Toggles every 2s
-  dChannels[2] = ((int)(t * 0.33f) % 2 == 0) ? 1 : 0;// Toggles every 3s
-  dChannels[3] = 1;
-  dChannels[4] = 0;
-
-  // DAC Actuator Voltages (Smooth sweeps for gauge meters on Page 3)
-  dacValues[0] = 1.65f + 1.40f * sinf(2.0f * PI * 0.25f * t); // Slow 0.25Hz sweep
-  dacValues[1] = 2.10f + 0.90f * cosf(2.0f * PI * 0.15f * t); // Slow 0.15Hz sweep
-
-  // PWM Duty Cycles (Pulsing bars)
   pwmValues[0] = (int)(50.0f + 45.0f * sinf(t * 1.5f));
-  pwmValues[1] = 65;
-  pwmValues[2] = (int)(50.0f + 35.0f * cosf(t * 2.1f));
-  pwmValues[3] = 85;
+  pwmValues[1] = (int)(50.0f + 35.0f * cosf(t * 2.1f));
 
-  // Digital Outputs (Simulated LEDs & Relays)
-  dOutValues[0] = ((int)t % 2 == 0) ? 1 : 0; // Blinking LED
-  dOutValues[1] = 0;
-  dOutValues[2] = 1;
-
-  // Feed simulated diagnostic voltages into auto-detection engine
   display.feedInputDiagnostics(
-    aChannels[0], aChannels[1], aChannels[2],
-    aChannels[3], aChannels[4], aChannels[5],
-    dChannels[0], dChannels[1], dChannels[2], dChannels[3], dChannels[4]
+    aChannels[0], aChannels[1], aChannels[2], aChannels[3],
+    dChannels[0], dChannels[1]
   );
 
-  // ─── 3. Periodic UI Render Tick (20 FPS) ────────────────────────────────────
+  // 4. DisplayOS Refresh (20 FPS)
   if (nowMillis - lastTickMillis >= TICK_INTERVAL_MS) {
     lastTickMillis = nowMillis;
-
-    // Simulate online network telemetry parameters:
-    // Wi-Fi: Connected (-52 dBm)
-    // Cloud WebSocket: Connected (Live <22ms latency)
-    // Device ID: "DEMO-ESP32"
-    // IP: "192.168.1.105"
-    // Gateway: "virtuallabs-hil.onrender.com"
     display.tick(
-      true,                                // isWifiConnected
-      true,                                // isWsConnected
-      -52,                                 // RSSI dBm
+      true,                                // Wi-Fi simulated connected
+      true,                                // WebSocket simulated LIVE
+      -52,                                 // RSSI
       aChannels, dChannels, dacValues, pwmValues, dOutValues,
-      "DEMO-ESP32",                        // Device ID
-      "192.168.1.105",                     // Local IP (Dynamically encoded into QR code)
-      "virtuallabs-hil.onrender.com",      // Server Host
-      443,                                 // TLS Port
-      false,                               // isAPMode
-      "ShuklaG"                            // Active Wi-Fi SSID
+      "DEMO-2.4-TOUCH",
+      "192.168.1.105",
+      "virtuallabs-hil.onrender.com",
+      443,
+      false,
+      "VirtualLab-Demo"
     );
   }
 }
