@@ -2171,10 +2171,8 @@ export const ComponentInspector: React.FC = () => {
               >
                 {comp.kind === 'hil_ingress' ? (
                   <>
-                    <option value="A0">A0 (GPIO 36 / VP — 12-Bit ADC1)</option>
-                    <option value="A1">A1 (GPIO 39 / VN — 12-Bit ADC1)</option>
-                    <option value="A2">A2 (GPIO 34 — 12-Bit ADC1)</option>
-                    <option value="A3">A3 (GPIO 35 — 12-Bit ADC1)</option>
+                    <option value="A0">A0 (GPIO 34 — 12-Bit ADC1)</option>
+                    <option value="A1">A1 (GPIO 35 — 12-Bit ADC1)</option>
                     <option value="D0">D0 (GPIO 13 — Digital In, Pulldown)</option>
                     <option value="D1">D1 (GPIO 2 — Digital In, Pulldown)</option>
                   </>

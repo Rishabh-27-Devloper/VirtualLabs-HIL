@@ -3,6 +3,17 @@
 All notable changes to **VirtualLab-HIL** are documented in this file.
 The project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-12-18
+### Changed — Clean 4-Pin ESP32 HIL Ingress & 2.4" Parallel Touch TFT Polish
+- **Removed Noisy `VP` (`GPIO 36`) & `VN` (`GPIO 39`) ADC Channels**: Eliminated noisy `GPIO 36` and `GPIO 39` inputs across ESP32 firmware, `DisplayOS.h`, Web UI selectors, simulator, and documentation.
+- **Canonical 4-Input ESP32 HIL Pinout**:
+  - `A0`: `GPIO 34` (`ADC1_CH6`, remapped from `A2`)
+  - `A1`: `GPIO 35` (`ADC1_CH7`, remapped from `A3`)
+  - `D0`: `GPIO 13` (Digital In, Internal Pulldown)
+  - `D1`: `GPIO 2` (Digital In, Internal Pulldown)
+- **Web App & Simulator Sync**: Updated `ComponentInspector.tsx`, `HILBridgeBar.tsx`, `DocumentationModal.tsx`, `backend/esp32_simulator.py`, `VirtualLab_Display_Demo`, and pinout docs (`README.md`, `DELIVERABLE_DEVICE_TFT_GUIDE.md`) to reflect the 4-pin ingress mapping (`A0`, `A1`, `D0`, `D1`).
+- **2.4" Parallel Touch TFT Integration**: Includes 4-wire resistive touchscreen navigation (bottom tabs `[IN]`, `[SCOPE]`, `[OUT]`, `[SET]`, horizontal swipe, scope tap-to-hold, portrait/landscape orientation, and true Light/Dark polarity).
+
 ## [1.4.0] - 2026-09-13
 
 ### Added

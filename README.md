@@ -62,29 +62,15 @@
 
 | Port Name | ESP32 GPIO | Direction | Description |
 |---|---|---|---|
-| **A0** | GPIO 36 (VP) | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
-| **A1** | GPIO 39 (VN) | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
-| **A2** | GPIO 34 | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
-| **A3** | GPIO 35 | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
-| **A4** | GPIO 32 | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
-| **A5** | GPIO 33 | Ingress (Input) | 12-bit ADC Input (0–3.3V) |
+| **A0** | GPIO 34 | Ingress (Input) | 12-bit ADC1 Input (0–3.3V) |
+| **A1** | GPIO 35 | Ingress (Input) | 12-bit ADC1 Input (0–3.3V) |
 | **D0** | GPIO 13 | Ingress (Input) | Digital Sensor Input (Pulldown) |
-| **D1** | GPIO 14 | Ingress (Input) | Digital Sensor Input (Pulldown) |
-| **D4** | GPIO 27 | Ingress (Input) | Digital Sensor Input (Pulldown) |
-| **D5** | GPIO 16 | Ingress (Input) | Digital Sensor Input (Pulldown) |
-| **D6** | GPIO 17 | Ingress (Input) | Digital Sensor Input (Pulldown) |
+| **D1** | GPIO 2 | Ingress (Input) | Digital Sensor Input (Pulldown) |
 | **DAC0** | GPIO 25 | Egress (Output) | True 8-bit Hardware DAC1 (0–3.3V Continuous Analog) |
 | **DAC1** | GPIO 26 | Egress (Output) | True 8-bit Hardware DAC2 (0–3.3V Continuous Analog) |
-| **PWM0** | GPIO 19 | Egress (Output) | High-Speed Hardware PWM (5kHz, 0–100% Duty) |
-| **PWM1** | GPIO 22 | Egress (Output) | High-Speed Hardware PWM (5kHz, 0–100% Duty) |
-| **D2** | GPIO 12 | Egress (Output) | Digital Actuator Output (0/1) |
-| **D3** | GPIO 5 | Egress (Output) | Digital Actuator Output (0/1) |
-| **TFT CS** | GPIO 15 | Dedicated VSPI | 2.8" SPI TFT LCD Chip Select |
-| **TFT RST** | GPIO 4 | Dedicated VSPI | Display Hardware Reset |
-| **TFT DC** | GPIO 2 | Dedicated VSPI | Data / Command Selection |
-| **TFT MOSI** | GPIO 23 | Dedicated VSPI | Hardware VSPI MOSI |
-| **TFT SCK** | GPIO 18 | Dedicated VSPI | Hardware VSPI SCK |
-| **TFT BL** | GPIO 21 | Dedicated VSPI | Backlight Control |
+| **PWM0** | GPIO 5 | Egress (Output) | High-Speed Hardware PWM (5kHz, 0–100% Duty) |
+| **PWM1** | GPIO 23 | Egress (Output) | High-Speed Hardware PWM (5kHz, 0–100% Duty) |
+| **TFT Shield** | CS:33, RS:32, WR:15, RST:4, D0..D7:14,27,16,17,18,19,21,22 | Parallel Display | 2.4" Parallel Touch TFT Shield (shared 4-wire touch) |
 | **BOOT BTN**| GPIO 0 | Navigation | Single-click Push Button Screen Switcher |
 
 ---

@@ -23,18 +23,11 @@ export const HILBridgeBar: React.FC = () => {
   const [deviceId, setDeviceId] = useState(hilState.deviceId || 'esp32_lab_01');
   const [activeTab, setActiveTab] = useState<'monitor' | 'simulator' | 'logs'>('monitor');
 
-  // Simulator state
+  // Simulator state (4 Ingress Pins: A0=GPIO 34, A1=GPIO 35, D0=GPIO 13, D1=GPIO 2)
   const [simA0, setSimA0] = useState<number>(1.65);
   const [simA1, setSimA1] = useState<number>(3.3);
-  const [simA2, setSimA2] = useState<number>(0.85);
-  const [simA3, setSimA3] = useState<number>(2.5);
-  const [simA4, setSimA4] = useState<number>(1.2);
-  const [simA5, setSimA5] = useState<number>(2.0);
   const [simD0, setSimD0] = useState<number>(1);
   const [simD1, setSimD1] = useState<number>(0);
-  const [simD4, setSimD4] = useState<number>(0);
-  const [simD5, setSimD5] = useState<number>(1);
-  const [simD6, setSimD6] = useState<number>(0);
   const [isAutoInjecting, setIsAutoInjecting] = useState<boolean>(false);
 
   // Auto-sine wave generator for hardware simulator
@@ -48,19 +41,12 @@ export const HILBridgeBar: React.FC = () => {
       injectHILIngress({
         A0: vSine,
         A1: simA1,
-        A2: simA2,
-        A3: simA3,
-        A4: simA4,
-        A5: simA5,
         D0: simD0,
         D1: simD1,
-        D4: simD4,
-        D5: simD5,
-        D6: simD6,
       });
     }, 50); // 20Hz update
     return () => clearInterval(interval);
-  }, [isAutoInjecting, simA1, simA2, simA3, simA4, simA5, simD0, simD1, simD4, simD5, simD6, injectHILIngress]);
+  }, [isAutoInjecting, simA1, simD0, simD1, injectHILIngress]);
 
   if (!show) return null;
 
@@ -71,15 +57,8 @@ export const HILBridgeBar: React.FC = () => {
     injectHILIngress({
       A0: simA0,
       A1: simA1,
-      A2: simA2,
-      A3: simA3,
-      A4: simA4,
-      A5: simA5,
       D0: simD0,
       D1: simD1,
-      D4: simD4,
-      D5: simD5,
-      D6: simD6,
     });
   };
 
@@ -395,12 +374,8 @@ export const HILBridgeBar: React.FC = () => {
                 </h4>
                 <div className="grid grid-cols-2 gap-3">
                   {[
-                    { label: 'A0 (GPIO 36)', val: simA0, set: setSimA0 },
-                    { label: 'A1 (GPIO 39)', val: simA1, set: setSimA1 },
-                    { label: 'A2 (GPIO 34)', val: simA2, set: setSimA2 },
-                    { label: 'A3 (GPIO 35)', val: simA3, set: setSimA3 },
-                    { label: 'A4 (GPIO 32)', val: simA4, set: setSimA4 },
-                    { label: 'A5 (GPIO 33)', val: simA5, set: setSimA5 },
+                    { label: 'A0 (GPIO 34)', val: simA0, set: setSimA0 },
+                    { label: 'A1 (GPIO 35)', val: simA1, set: setSimA1 },
                   ].map((item) => (
                     <div key={item.label} className="space-y-1 bg-slate-900/80 p-2 rounded-lg border border-slate-800">
                       <div className="flex justify-between text-[11px] font-mono">
@@ -426,13 +401,10 @@ export const HILBridgeBar: React.FC = () => {
                 <h4 className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
                   Digital Sensor Inputs (GPIO 0 / 1)
                 </h4>
-                <div className="grid grid-cols-3 gap-2 font-mono">
+                <div className="grid grid-cols-2 gap-2 font-mono">
                   {[
                     { label: 'D0 (GPIO 13)', val: simD0, set: setSimD0 },
-                    { label: 'D1 (GPIO 14)', val: simD1, set: setSimD1 },
-                    { label: 'D4 (GPIO 27)', val: simD4, set: setSimD4 },
-                    { label: 'D5 (GPIO 16)', val: simD5, set: setSimD5 },
-                    { label: 'D6 (GPIO 17)', val: simD6, set: setSimD6 },
+                    { label: 'D1 (GPIO 2)', val: simD1, set: setSimD1 },
                   ].map((item) => (
                     <button
                       key={item.label}

@@ -76,7 +76,7 @@ export const DocumentationModal: React.FC = () => {
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-bold tracking-tight">VirtualLab-HIL Documentation & User Manual</h2>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-cyan-500/15 text-cyan-400 border border-cyan-500/30 font-semibold">
-                  v1.4.0 Mixed-Signal
+                  v1.4.1 Mixed-Signal
                 </span>
               </div>
               <p className="text-xs text-slate-400 mt-0.5">
@@ -719,12 +719,11 @@ export const DocumentationModal: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60 text-slate-300">
-                        <tr><td className="py-1.5 text-cyan-400 font-bold">A0–A5</td><td>GPIO 36, 39, 34, 35, 32, 33</td><td>Ingress (In)</td><td>12-Bit ADC Channels (0–3.3V)</td></tr>
-                        <tr><td className="py-1.5 text-cyan-400 font-bold">D0, D1, D4–D6</td><td>GPIO 13, 14, 27, 16, 17</td><td>Ingress (In)</td><td>Digital Sensor Inputs (Pulldown)</td></tr>
+                        <tr><td className="py-1.5 text-cyan-400 font-bold">A0, A1</td><td>GPIO 34, 35</td><td>Ingress (In)</td><td>12-Bit ADC1 Channels (0–3.3V)</td></tr>
+                        <tr><td className="py-1.5 text-cyan-400 font-bold">D0, D1</td><td>GPIO 13, 2</td><td>Ingress (In)</td><td>Digital Sensor Inputs (Pulldown)</td></tr>
                         <tr><td className="py-1.5 text-orange-400 font-bold">DAC0, DAC1</td><td>GPIO 25, 26</td><td>Egress (Out)</td><td>8-Bit True Hardware DAC (0–3.3V Continuous Analog)</td></tr>
-                        <tr><td className="py-1.5 text-orange-400 font-bold">PWM0, PWM1</td><td>GPIO 19, 22</td><td>Egress (Out)</td><td>High-Speed Hardware PWM (5kHz, 0–100% Duty)</td></tr>
-                        <tr><td className="py-1.5 text-orange-400 font-bold">D2, D3</td><td>GPIO 12, 5</td><td>Egress (Out)</td><td>Digital Actuator Outputs (0/1)</td></tr>
-                        <tr><td className="py-1.5 text-purple-400 font-bold">TFT SPI + Nav</td><td>GPIO 15, 4, 2, 23, 18, 21, 0</td><td>Display OS</td><td>2.8" TFT LCD (VSPI: CS, RST, DC, MOSI, SCK, BL, BOOT)</td></tr>
+                        <tr><td className="py-1.5 text-orange-400 font-bold">PWM0, PWM1</td><td>GPIO 5, 23</td><td>Egress (Out)</td><td>High-Speed Hardware PWM (5kHz, 0–100% Duty)</td></tr>
+                        <tr><td className="py-1.5 text-purple-400 font-bold">TFT Touch Shield</td><td>CS:33, RS:32, WR:15, RST:4, D0..7:14,27,16,17,18,19,21,22</td><td>Display OS</td><td>2.4" Parallel Touch TFT + GPIO 0 BOOT Nav</td></tr>
                       </tbody>
                     </table>
                   </div>
