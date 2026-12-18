@@ -63,7 +63,6 @@
 | Port Name | ESP32 GPIO | Direction | Description |
 |---|---|---|---|
 | **A0** | GPIO 34 | Ingress (Input) | 12-bit ADC1 Input (0–3.3V) |
-| **A1** | GPIO 35 | Ingress (Input) | 12-bit ADC1 Input (0–3.3V) |
 | **D0** | GPIO 13 | Ingress (Input) | Digital Sensor Input (Pulldown) |
 | **D1** | GPIO 2 | Ingress (Input) | Digital Sensor Input (Pulldown) |
 | **DAC0** | GPIO 25 | Egress (Output) | True 8-bit Hardware DAC1 (0–3.3V Continuous Analog) |

@@ -23,9 +23,8 @@ export const HILBridgeBar: React.FC = () => {
   const [deviceId, setDeviceId] = useState(hilState.deviceId || 'esp32_lab_01');
   const [activeTab, setActiveTab] = useState<'monitor' | 'simulator' | 'logs'>('monitor');
 
-  // Simulator state (4 Ingress Pins: A0=GPIO 34, A1=GPIO 35, D0=GPIO 13, D1=GPIO 2)
+  // Simulator state (3 Ingress Pins: A0=GPIO 34, D0=GPIO 13, D1=GPIO 2)
   const [simA0, setSimA0] = useState<number>(1.65);
-  const [simA1, setSimA1] = useState<number>(3.3);
   const [simD0, setSimD0] = useState<number>(1);
   const [simD1, setSimD1] = useState<number>(0);
   const [isAutoInjecting, setIsAutoInjecting] = useState<boolean>(false);
@@ -40,13 +39,12 @@ export const HILBridgeBar: React.FC = () => {
       setSimA0(vSine);
       injectHILIngress({
         A0: vSine,
-        A1: simA1,
         D0: simD0,
         D1: simD1,
       });
     }, 50); // 20Hz update
     return () => clearInterval(interval);
-  }, [isAutoInjecting, simA1, simD0, simD1, injectHILIngress]);
+  }, [isAutoInjecting, simD0, simD1, injectHILIngress]);
 
   if (!show) return null;
 
@@ -56,7 +54,6 @@ export const HILBridgeBar: React.FC = () => {
   const handleSendManualPacket = () => {
     injectHILIngress({
       A0: simA0,
-      A1: simA1,
       D0: simD0,
       D1: simD1,
     });
@@ -372,10 +369,9 @@ export const HILBridgeBar: React.FC = () => {
                 <h4 className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
                   Analog Sensor Inputs (ADC: 0.0V - 3.3V)
                 </h4>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3">
                   {[
                     { label: 'A0 (GPIO 34)', val: simA0, set: setSimA0 },
-                    { label: 'A1 (GPIO 35)', val: simA1, set: setSimA1 },
                   ].map((item) => (
                     <div key={item.label} className="space-y-1 bg-slate-900/80 p-2 rounded-lg border border-slate-800">
                       <div className="flex justify-between text-[11px] font-mono">

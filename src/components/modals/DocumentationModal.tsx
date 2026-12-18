@@ -719,7 +719,7 @@ export const DocumentationModal: React.FC = () => {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-800/60 text-slate-300">
-                        <tr><td className="py-1.5 text-cyan-400 font-bold">A0, A1</td><td>GPIO 34, 35</td><td>Ingress (In)</td><td>12-Bit ADC1 Channels (0–3.3V)</td></tr>
+                        <tr><td className="py-1.5 text-cyan-400 font-bold">A0</td><td>GPIO 34</td><td>Ingress (In)</td><td>12-Bit ADC1 Channel (0–3.3V)</td></tr>
                         <tr><td className="py-1.5 text-cyan-400 font-bold">D0, D1</td><td>GPIO 13, 2</td><td>Ingress (In)</td><td>Digital Sensor Inputs (Pulldown)</td></tr>
                         <tr><td className="py-1.5 text-orange-400 font-bold">DAC0, DAC1</td><td>GPIO 25, 26</td><td>Egress (Out)</td><td>8-Bit True Hardware DAC (0–3.3V Continuous Analog)</td></tr>
                         <tr><td className="py-1.5 text-orange-400 font-bold">PWM0, PWM1</td><td>GPIO 5, 23</td><td>Egress (Out)</td><td>High-Speed Hardware PWM (5kHz, 0–100% Duty)</td></tr>

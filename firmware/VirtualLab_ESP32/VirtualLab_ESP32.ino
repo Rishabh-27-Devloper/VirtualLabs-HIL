@@ -21,8 +21,8 @@
  *     LCD_RD      -> 3.3V     (Tied HIGH)
  *     LCD_D0..D7  -> GPIO 14, 27, 16, 17, 18, 19, 21, 22 (D0=14 Touch XP, D1=27 Touch YM)
  *
- *   [Analog Ingress (ADC1 Channels - 100% safe with Wi-Fi)]
- *     A0 (34), A1 (35)
+ *   [Analog Ingress (ADC1 Channel - 100% safe with Wi-Fi)]
+ *     A0 (34)
  *
  *   [Digital Ingress (Internal Pulldown)]
  *     D0 (13), D1 (2)
@@ -117,7 +117,6 @@ void handleHardwareNavButton() {
 // ─── Hardware Pin Definitions ────────────────────────────────
 // Ingress (Sensors / Inputs -> Virtual Canvas)
 const int HW_ADC0 = 34; // ADC1_CH6
-const int HW_ADC1 = 35; // ADC1_CH7
 
 const int HW_D0   = 13; // GPIO input (pulldown)
 const int HW_D1   = 2;  // GPIO input (pulldown)
@@ -145,7 +144,7 @@ int    cfg_interval   = 33; // ms (~30 Hz)
 bool isAPMode = false;
 
 struct TelemetryInputs {
-  float a0, a1;
+  float a0;
   int d0, d1;
 } latestInputs;
 
@@ -597,12 +596,11 @@ void TaskNetwork(void * pvParameters) {
       if (webSocket.isConnected() && (now - lastSend >= (unsigned long)cfg_interval)) {
         lastSend = now;
 
-        float a0 = 0, a1 = 0;
+        float a0 = 0;
         int d0 = 0, d1 = 0;
 
         if (xSemaphoreTake(dataMutex, (TickType_t)5)) {
           a0 = latestInputs.a0;
-          a1 = latestInputs.a1;
 
           d0 = latestInputs.d0;
           d1 = latestInputs.d1;
@@ -612,10 +610,10 @@ void TaskNetwork(void * pvParameters) {
         char jsonBuf[256];
         int len = snprintf(
           jsonBuf, sizeof(jsonBuf),
-          "{\"device_id\":\"%s\",\"timestamp_ms\":%lu,\"inputs\":{\"A0\":%.2f,\"A1\":%.2f,\"D0\":%d,\"D1\":%d}}",
+          "{\"device_id\":\"%s\",\"timestamp_ms\":%lu,\"inputs\":{\"A0\":%.2f,\"D0\":%d,\"D1\":%d}}",
           cfg_deviceId.c_str(),
           now,
-          a0, a1,
+          a0,
           d0, d1
         );
 
@@ -714,9 +712,8 @@ void TaskHardware(void * pvParameters) {
     handleHardwareNavButton();
 #endif
 
-    // 3. Read Analog ADC1 Inputs (12-bit: 0..4095 -> 0..3.3V, 100% Wi-Fi safe)
+    // 3. Read Analog ADC1 Input (12-bit: 0..4095 -> 0..3.3V, 100% Wi-Fi safe)
     float v0 = (analogRead(HW_ADC0) / 4095.0f) * 3.3f;
-    float v1 = (analogRead(HW_ADC1) / 4095.0f) * 3.3f;
 
     // Read Digital Inputs
     int d0 = digitalRead(HW_D0);
@@ -728,7 +725,6 @@ void TaskHardware(void * pvParameters) {
 
     if (xSemaphoreTake(dataMutex, (TickType_t)5)) {
       latestInputs.a0 = v0;
-      latestInputs.a1 = v1;
 
       latestInputs.d0 = d0;
       latestInputs.d1 = d1;
@@ -798,14 +794,14 @@ void TaskHardware(void * pvParameters) {
       display.feedScopeSample(activePins[0].val, activePins[1].val);
     }
 
-    // Feed raw voltages into rock-solid auto-detection DSP engine
-    display.feedInputDiagnostics(v0, v1, d0, d1);
+    // Feed raw voltage into rock-solid auto-detection DSP engine
+    display.feedInputDiagnostics(v0, d0, d1);
 
     // Update DisplayOS screen at smooth 20 FPS (every 50 ms)
     unsigned long now = millis();
     if (now - lastDisplayTick >= 50) {
       lastDisplayTick = now;
-      float aArr[2] = { v0, v1 };
+      float aArr[1] = { v0 };
       int dArr[2] = { d0, d1 };
       float dacArr[2] = { curDac0, curDac1 };
       int pwmArr[4] = { curPwm0, curPwm1, 0, 0 };

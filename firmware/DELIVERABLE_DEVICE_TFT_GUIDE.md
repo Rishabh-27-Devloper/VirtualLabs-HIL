@@ -37,7 +37,7 @@ This guide details the **Mobile OS (DisplayOS)** firmware architecture, safe ESP
 ### B. VirtualLab-HIL Sensor & Actuator Pins
 | VirtualLab Pin | ESP32 GPIO | Mode |
 | :--- | :---: | :--- |
-| **`A0`, `A1`** | `GPIO 34`, `GPIO 35` | 12-bit ADC1 Analog Ingress (0–3.3V) |
+| **`A0`** | `GPIO 34` | 12-bit ADC1 Analog Ingress (0–3.3V) |
 | **`D0`, `D1`** | `GPIO 13`, `GPIO 2` | Digital Ingress (Internal Pulldown) |
 | **`DAC0`, `DAC1`** | `GPIO 25`, `GPIO 26` | True 8-bit Analog Egress (0–3.3V) |
 | **`PWM0`, `PWM1`** | `GPIO 5`, `GPIO 23` | High-Speed Hardware LEDC PWM (5 kHz) |

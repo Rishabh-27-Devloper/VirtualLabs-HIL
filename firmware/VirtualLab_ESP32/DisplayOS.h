@@ -12,7 +12,7 @@
  *      - Tap Oscilloscope screen to freeze/resume (HOLD / LIVE)
  *      - Interactive [Theme], [Rotate], and [Calibrate] touch buttons on Settings
  *   2. Active ADC Ingress Pin Mechanism:
- *      - Automatically discovers and displays ONLY the active ADC sensor pins (A0-A1)
+ *      - Automatically monitors the dedicated ADC sensor pin (A0 / GPIO 34)
  *      - Maximum 2 pins displayed with large, high-visibility voltages (Size 3 / 4)
  *      - Digital sensor inputs (D0, D1) displayed in high-contrast pills
  *   3. Zero-Flicker Differential Redraw Engine:
@@ -124,8 +124,8 @@ private:
   float activeScopeVal2;
   bool hasScopeCh2;
 
-  // Pin Diagnostics & Active Ingress Cache (A0-A1 on ADC1, D0-D1 Digital)
-  PinDiagnostic diagA[2];
+  // Pin Diagnostics & Active Ingress Cache (A0 on ADC1_CH6, D0-D1 Digital)
+  PinDiagnostic diagA[1];
   int diagD[2];
   int lastActiveAdcCount;
   int lastActiveAdcIdx0;
@@ -211,7 +211,7 @@ public:
     activeScopeVal2 = -1.0f;
     hasScopeCh2 = false;
 
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 1; i++) {
       diagA[i].currentVoltage = 0.0f;
       for (int s = 0; s < 30; s++) diagA[i].samples[s] = 0.0f;
       diagA[i].sampleIdx = 0;
@@ -701,9 +701,9 @@ public:
   }
 
   // ─── Rock-Solid Pin Diagnostics DSP (No Flapping or Bouncing) ──────────────
-  void feedInputDiagnostics(float a0, float a1, int d0, int d1) {
-    float a[2] = { a0, a1 };
-    for (int i = 0; i < 2; i++) {
+  void feedInputDiagnostics(float a0, int d0, int d1) {
+    float a[1] = { a0 };
+    for (int i = 0; i < 1; i++) {
       diagA[i].currentVoltage = a[i];
       diagA[i].samples[diagA[i].sampleIdx] = a[i];
       diagA[i].sampleIdx = (diagA[i].sampleIdx + 1) % 30;
@@ -746,13 +746,13 @@ public:
   }
 
   // ─── Active ADC Ingress Pin Detection Algorithm ─────────────────────────────
-  // Discovers up to 2 actively connected/driven ADC1 pins (A0-A1). Falls back to A0.
-  int getActiveAdcPins(float a[2], ActiveAdcPin activePins[2]) {
-    const char* pinNames[2]   = { "A0 (34)", "A1 (35)" };
-    const char* pinDetails[2] = { "GPIO 34 / ADC1_6", "GPIO 35 / ADC1_7" };
+  // Monitors dedicated ADC1 ingress pin A0 (GPIO 34).
+  int getActiveAdcPins(float a[1], ActiveAdcPin activePins[2]) {
+    const char* pinNames[1]   = { "A0 (34)" };
+    const char* pinDetails[1] = { "GPIO 34 / ADC1_6" };
     int count = 0;
 
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 1; i++) {
       bool isActive = (diagA[i].state == PIN_STATE_ACTIVE ||
                        diagA[i].state == PIN_STATE_VCC ||
                        (a[i] > 0.18f && diagA[i].state != PIN_STATE_OPEN) ||
@@ -781,8 +781,8 @@ public:
     return count;
   }
 
-  // ─── Page 0: Sensor Ingress Inputs (Active ADC Pins Only, Max 2 + D0/D1)
-  void drawPage0(bool isInitial, float a[2], int d[2]) {
+  // ─── Page 0: Sensor Ingress Inputs (A0 on GPIO 34 + D0/D1)
+  void drawPage0(bool isInitial, float a[1], int d[2]) {
     ActiveAdcPin activePins[2];
     int activeCount = getActiveAdcPins(a, activePins);
 
@@ -1688,7 +1688,7 @@ public:
 
   // ─── Master Loop Tick ───────────────────────────────────────────────────────
   void tick(bool isWifiConnected, bool isWsConnected, int rssi,
-            float a[2], int d[2], float dac[2], int pwm[4], int dOut[3],
+            float a[1], int d[2], float dac[2], int pwm[4], int dOut[3],
             const char* devId, const char* ip, const char* host, int port,
             bool isAPMode, const char* ssid = "VirtualLab-WiFi") {
     if (isCalibrating) {
@@ -1722,13 +1722,13 @@ public:
   }
 
   void renderPage(int screen, bool isInitial,
-                  float a[2] = nullptr, int d[2] = nullptr,
+                  float a[1] = nullptr, int d[2] = nullptr,
                   float dac[2] = nullptr, int pwm[4] = nullptr,
                   int dOut[3] = nullptr,
                   const char* devId = "esp32", const char* ip = "0.0.0.0",
                   const char* host = "localhost", int port = 443,
                   const char* ssid = "VirtualLab-WiFi") {
-    float defaultA[2] = {0,0};
+    float defaultA[1] = {0};
     int defaultD[2] = {0,0};
     float defaultDac[2] = {0,0};
     int defaultPwm[4] = {0,0,0,0};

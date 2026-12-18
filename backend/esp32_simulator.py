@@ -42,11 +42,9 @@ async def run_esp32_simulator():
                         elapsed = time.time() - t0
                         now_ms = int(time.time() * 1000)
 
-                        # Synthesize analog sensor inputs (0.0V - 3.3V)
+                        # Synthesize analog sensor input (0.0V - 3.3V)
                         # A0 (GPIO 34): 0-3.3V smooth potentiometer sweep (0.5 Hz)
                         a0_val = round(1.65 + 1.65 * math.sin(2 * math.pi * 0.5 * elapsed), 3)
-                        # A1 (GPIO 35): 0-3.3V triangle wave (1 Hz)
-                        a1_val = round(3.3 * abs((elapsed % 1.0) - 0.5) * 2, 3)
 
                         # Synthesize digital sensor inputs (0 or 1)
                         # D0 (GPIO 13): 1 Hz digital square wave
@@ -59,7 +57,6 @@ async def run_esp32_simulator():
                             "timestamp_ms": now_ms,
                             "inputs": {
                                 "A0": a0_val,
-                                "A1": a1_val,
                                 "D0": d0_val,
                                 "D1": d1_val,
                             },
@@ -68,7 +65,7 @@ async def run_esp32_simulator():
                         await ws.send(json.dumps(ingress_packet))
                         step += 1
                         if step % 30 == 0:
-                            print(f"[ESP32 SENSOR STREAM] Sent pkt #{step}: A0={a0_val}V, A1={a1_val}V, D0={d0_val}, D1={d1_val}")
+                            print(f"[ESP32 SENSOR STREAM] Sent pkt #{step}: A0={a0_val}V, D0={d0_val}, D1={d1_val}")
 
                         await asyncio.sleep(1.0 / PACKET_RATE_HZ)
 

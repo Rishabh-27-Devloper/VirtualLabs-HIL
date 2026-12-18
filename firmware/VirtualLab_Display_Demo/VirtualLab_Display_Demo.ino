@@ -108,8 +108,8 @@ void handleNavButton() {
   }
 }
 
-// ─── Synthetic Signal Generators (2 ADC1 + 2 Digital + 2 DAC + 2 PWM) ──────────
-float aChannels[2]  = { 1.65f, 1.50f };
+// ─── Synthetic Signal Generators (1 ADC1 + 2 Digital + 2 DAC + 2 PWM) ──────────
+float aChannels[1]  = { 1.65f };
 int   dChannels[2]  = { 0, 1 };
 float dacValues[2]  = { 1.65f, 2.10f };
 int   pwmValues[4]  = { 75, 45, 0, 0 };
@@ -259,11 +259,8 @@ void loop() {
     display.feedScopeSample(sineScope, sawScope);
   }
 
-  // 3. Multi-Channel Synthetic Telemetry (A0-A1, D0-D1, DAC0-1, PWM0-1)
+  // 3. Multi-Channel Synthetic Telemetry (A0, D0-D1, DAC0-1, PWM0-1)
   aChannels[0] = 1.65f + 1.20f * sinf(2.0f * PI * 10.0f * t); // Active 10 Hz sine (GPIO 34)
-  float tri = fmodf(t * 0.4f, 1.0f);
-  if (tri > 0.5f) tri = 1.0f - tri;
-  aChannels[1] = 0.4f + (tri * 2.0f * 2.5f);                   // Active triangle ramp (GPIO 35)
 
   dChannels[0] = ((int)t % 2 == 0) ? 1 : 0;
   dChannels[1] = ((int)(t * 0.5f) % 2 == 0) ? 1 : 0;
@@ -275,7 +272,7 @@ void loop() {
   pwmValues[1] = (int)(50.0f + 35.0f * cosf(t * 2.1f));
 
   display.feedInputDiagnostics(
-    aChannels[0], aChannels[1],
+    aChannels[0],
     dChannels[0], dChannels[1]
   );
 
